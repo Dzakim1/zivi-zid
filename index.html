@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Živi zid</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+  #ar { position: fixed; inset: 0; }
+  #start { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+           justify-content: center; gap: 18px; background: #0d0d0d; color: #fff; text-align: center; padding: 24px; }
+  #start h1 { margin: 0; font-size: 28px; letter-spacing: .02em; }
+  #start p { margin: 0; opacity: .7; max-width: 300px; line-height: 1.4; }
+  #start button { font: 600 18px system-ui; padding: 16px 36px; border: 0; border-radius: 999px; background: #e8432e; color: #fff; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 28px; z-index: 5; text-align: center; color: #fff;
+          font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; }
+  /* hide MindAR's own scanning overlay, we show our own hint */
+  .mindar-ui-overlay { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+} }
+</script>
+</head>
+<body>
+<div id="ar"></div>
+<div id="start">
+  <h1>Živi zid</h1>
+  <p>Uperi kameru u zid sa ulicom i konjima.</p>
+  <button id="go">Pokreni kameru</button>
+</div>
+<div id="hint" style="opacity:0">Uperi kameru u zid…</div>
+
+<video id="mural" src="mural.mp4" loop muted playsinline crossorigin="anonymous" style="display:none"></video>
+
+<script type="module">
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+
+// ---- placement of the mural on the wall photo (target.jpg is 576 x 560 px) ----
+const TARGET_W = 576, TARGET_H = 560;
+// placement.json is written by editor.html: { centerX, bottomY, size } in target.jpg pixels
+const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ centerX: 242, bottomY: 545, size: 357 }));
+const KEY = [83, 86, 93];                                    // grey background of mural.mp4
+const debug = new URLSearchParams(location.search).has('debug');
+
+const video = document.getElementById('mural');
+const hint = document.getElementById('hint');
+
+const mindar = new MindARThree({
+  container: document.getElementById('ar'),
+  imageTargetSrc: 'targets.mind',
+  uiScanning: 'no', uiLoading: 'no',
+  filterMinCF: 0.0001, filterBeta: 0.001,   // stronger smoothing than default = less jitter
+});
+const { renderer, scene, camera } = mindar;
+const anchor = mindar.addAnchor(0);
+
+// target units: 1 = full target width, origin = target center, y up
+const px = v => v / TARGET_W;
+const size = px(MURAL.size);
+const cx = px(MURAL.centerX - TARGET_W / 2);
+const cy = px(TARGET_H / 2 - (MURAL.bottomY - MURAL.size / 2));
+
+const tex = new THREE.VideoTexture(video);
+tex.colorSpace = THREE.NoColorSpace;   // raw video values, keyed and output as-is
+const mat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { map: { value: tex }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+  fragmentShader: `
+    uniform sampler2D map; uniform vec3 key; uniform float fade; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(map, vUv);
+      float d = distance(c.rgb, key);
+      float a = smoothstep(0.05, 0.11, d) * fade;
+      gl_FragColor = vec4(c.rgb, a);
+    }`,
+});
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+plane.position.set(cx, cy, 0.001);
+anchor.group.add(plane);
+
+if (debug) {  // faint wall photo + outline, to check alignment
+  const t = new THREE.TextureLoader().load('target.jpg');
+  const ref = new THREE.Mesh(new THREE.PlaneGeometry(1, TARGET_H / TARGET_W),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.35 }));
+  anchor.group.add(ref);
+}
+
+let visible = false;
+anchor.onTargetFound = () => { visible = true; hint.style.opacity = 0; video.play(); };
+anchor.onTargetLost = () => { visible = false; hint.style.opacity = 1; };
+
+document.getElementById('go').onclick = async () => {
+  document.getElementById('start').style.display = 'none';
+  video.play().then(() => video.pause()).catch(() => {});   // unlock video on iOS inside the tap
+  await mindar.start();
+  hint.style.opacity = 1;
+  renderer.setAnimationLoop(() => {
+    const f = mat.uniforms.fade;
+    f.value += ((visible ? 1 : 0) - f.value) * 0.15;
+    renderer.render(scene, camera);
+  });
+  window.__arStarted = true;
+};
+</script>
+</body>
+</html>

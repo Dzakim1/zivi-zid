@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pozicija murala</title>
+<style>
+  :root { --bg:#111; --panel:#1c1c1c; --fg:#eee; --mute:#999; --acc:#e8432e; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; }
+  body { display:flex; }
+  #stage { flex:1; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  #wrap { position:relative; }
+  #wall { display:block; height:calc(100vh - 32px); user-select:none; -webkit-user-drag:none; }
+  #zone { position:absolute; left:0; right:0; border:1px dashed rgba(255,255,255,.45); pointer-events:none; }
+  #zone span { position:absolute; left:6px; top:4px; font-size:11px; color:rgba(255,255,255,.7); text-shadow:0 1px 2px #000; }
+  #mural { position:absolute; cursor:move; outline:1px solid rgba(232,67,46,.0); touch-action:none; }
+  #mural:hover, #mural.drag { outline-color:rgba(232,67,46,.9); }
+  #mural canvas { width:100%; height:100%; display:block; }
+  .h { position:absolute; width:14px; height:14px; background:var(--acc); border:2px solid #fff; border-radius:50%; }
+  .h.tl { left:-9px; top:-9px; cursor:nwse-resize } .h.tr { right:-9px; top:-9px; cursor:nesw-resize }
+  .h.bl { left:-9px; bottom:-9px; cursor:nesw-resize } .h.br { right:-9px; bottom:-9px; cursor:nwse-resize }
+  aside { width:250px; background:var(--panel); padding:18px; display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:17px; margin:0; }
+  p { margin:0; color:var(--mute); line-height:1.45; }
+  label { display:flex; flex-direction:column; gap:6px; color:var(--mute); }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  button { font:600 14px system-ui; padding:11px; border-radius:8px; border:0; cursor:pointer; background:#333; color:var(--fg); }
+  button.pri { background:var(--acc); color:#fff; }
+  #status { min-height:18px; color:#7d7; }
+  code { color:var(--fg); font-size:12px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="wrap">
+    <img id="wall" src="wall_full.jpg" draggable="false">
+    <div id="zone"><span>zona prepoznavanja</span></div>
+    <div id="mural"><canvas id="cv"></canvas><i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i></div>
+  </div>
+</div>
+<aside>
+  <h1>Pozicija murala</h1>
+  <p>Prevuci mural mišem. Uglove vuci za veličinu, ili koristi točkić / klizač.</p>
+  <label>Veličina <input id="size" type="range" min="80" max="900" step="1"></label>
+  <label>Providnost zida (samo ovde) <input id="dim" type="range" min="0" max="80" value="0"></label>
+  <button class="pri" id="save">Sačuvaj poziciju</button>
+  <button id="reset">Vrati sačuvano</button>
+  <div id="status"></div>
+  <p><code id="vals"></code></p>
+</aside>
+<video id="vid" src="mural.mp4" loop muted playsinline autoplay style="display:none"></video>
+
+<script>
+// all values in target.jpg pixels: target = wall_full.jpg cropped at y 140, 576 x 560
+const CROP_Y = 140, FULL_W = 576, FULL_H = 1024, TARGET_H = 560;
+const KEY = [83, 86, 93];
+const wall = document.getElementById('wall'), mural = document.getElementById('mural');
+const zone = document.getElementById('zone'), sizeIn = document.getElementById('size');
+const status = document.getElementById('status'), vals = document.getElementById('vals');
+let P = null, saved = null;
+
+const scale = () => wall.clientWidth / FULL_W;          // screen px per image px
+function layout() {
+  const s = scale();
+  zone.style.top = CROP_Y * s + 'px'; zone.style.height = TARGET_H * s + 'px';
+  const left = (P.centerX - P.size / 2) * s, top = (CROP_Y + P.bottomY - P.size) * s;
+  Object.assign(mural.style, { left: left + 'px', top: top + 'px', width: P.size * s + 'px', height: P.size * s + 'px' });
+  sizeIn.value = P.size;
+  vals.textContent = `centerX ${Math.round(P.centerX)}  bottomY ${Math.round(P.bottomY)}  size ${Math.round(P.size)}`;
+  const dirty = JSON.stringify(round(P)) !== JSON.stringify(round(saved));
+  if (dirty) status.textContent = '';
+}
+const round = o => ({ centerX: Math.round(o.centerX), bottomY: Math.round(o.bottomY), size: Math.round(o.size) });
+
+// resize keeping the mural's center fixed
+function setSize(n) {
+  n = Math.max(80, Math.min(900, n));
+  const cy = P.bottomY - P.size / 2;
+  P.size = n; P.bottomY = cy + n / 2; layout();
+}
+
+// dragging (move or corner-resize)
+let drag = null;
+mural.addEventListener('pointerdown', e => {
+  e.preventDefault(); mural.setPointerCapture(e.pointerId); mural.classList.add('drag');
+  drag = { x: e.clientX, y: e.clientY, start: { ...P }, corner: e.target.classList.contains('h') ? e.target.className.split(' ')[1] : null };
+});
+mural.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const s = scale(), dx = (e.clientX - drag.x) / s, dy = (e.clientY - drag.y) / s, st = drag.start;
+  if (!drag.corner) { P.centerX = st.centerX + dx; P.bottomY = st.bottomY + dy; layout(); return; }
+  // corner resize: opposite corner stays put
+  const sx = drag.corner.includes('r') ? 1 : -1, sy = drag.corner.includes('b') ? 1 : -1;
+  const n = Math.max(80, st.size + Math.max(sx * dx, sy * dy));
+  const d = n - st.size;
+  P.size = n; P.centerX = st.centerX + sx * d / 2; P.bottomY = st.bottomY + (sy > 0 ? d : 0);
+  layout();
+});
+const end = () => { drag = null; mural.classList.remove('drag'); };
+mural.addEventListener('pointerup', end); mural.addEventListener('pointercancel', end);
+document.getElementById('stage').addEventListener('wheel', e => { e.preventDefault(); setSize(P.size * (e.deltaY < 0 ? 1.04 : 1 / 1.04)); }, { passive: false });
+sizeIn.oninput = () => setSize(+sizeIn.value);
+document.getElementById('dim').oninput = e => wall.style.filter = `brightness(${1 - e.target.value / 100})`;
+addEventListener('resize', layout);
+
+document.getElementById('save').onclick = async () => {
+  const body = JSON.stringify(round(P));
+  const r = await fetch('/save/placement.json', { method: 'PUT', body });
+  if (r.ok) { saved = JSON.parse(body); status.textContent = 'Sačuvano ✓ (AR stranica koristi ovo)'; }
+  else status.textContent = 'Greška pri čuvanju: ' + r.status;
+};
+document.getElementById('reset').onclick = () => { P = { ...saved }; layout(); };
+
+// keyed video preview, same key as the AR page
+const vid = document.getElementById('vid'), cv = document.getElementById('cv'), g = cv.getContext('2d', { willReadFrequently: true });
+cv.width = cv.height = 360;
+function draw() {
+  if (vid.readyState >= 2) {
+    g.drawImage(vid, 0, 0, 360, 360);
+    const im = g.getImageData(0, 0, 360, 360), d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const dist = Math.hypot(d[i] - KEY[0], d[i + 1] - KEY[1], d[i + 2] - KEY[2]) / 255;
+      const t = Math.min(1, Math.max(0, (dist - 0.05) / 0.06));
+      d[i + 3] = 255 * t * t * (3 - 2 * t);
+    }
+    g.putImageData(im, 0, 0);
+  }
+  requestAnimationFrame(draw);
+}
+
+(async () => {
+  saved = await (await fetch('placement.json')).json();
+  P = { ...saved };
+  if (!wall.complete) await new Promise(r => wall.onload = r);
+  layout(); vid.play().catch(() => {}); draw();
+})();
+</script>
+</body>
+</html>
