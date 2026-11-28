@@ -12,8 +12,24 @@
   #start h1 { margin: 0; font-size: 28px; letter-spacing: .02em; }
   #start p { margin: 0; opacity: .7; max-width: 300px; line-height: 1.4; }
   #start button { font: 600 18px system-ui; padding: 16px 36px; border: 0; border-radius: 999px; background: #e8432e; color: #fff; }
-  #hint { position: fixed; left: 0; right: 0; bottom: 28px; z-index: 5; text-align: center; color: #fff;
-          font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
+          font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
+  /* record button */
+  #rec { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
+         width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: transparent; padding: 0; display: none; }
+  #rec::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #e8432e; transition: all .2s; }
+  #rec.on::after { inset: 20px; border-radius: 6px; }
+  #timer { position: fixed; top: calc(18px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6;
+           background: #e8432e; color: #fff; font: 600 15px system-ui; padding: 6px 14px; border-radius: 999px; display: none; }
+  /* preview after recording */
+  #done { position: fixed; inset: 0; z-index: 20; background: #0d0d0d; display: none; flex-direction: column;
+          align-items: center; justify-content: center; gap: 16px; padding: 20px; box-sizing: border-box; }
+  #done video { max-width: 100%; max-height: 70vh; border-radius: 12px; background: #000; }
+  #done .row { display: flex; gap: 12px; }
+  #done button, #done a { font: 600 16px system-ui; padding: 14px 24px; border: 0; border-radius: 999px; color: #fff;
+          background: #333; text-decoration: none; }
+  #done .pri { background: #e8432e; }
+  #done p { color: #aaa; margin: 0; font-size: 13px; text-align: center; max-width: 320px; }
   /* hide MindAR's own scanning overlay, we show our own hint */
   .mindar-ui-overlay { display: none !important; }
 </style>
@@ -30,11 +46,20 @@
 <div id="start">
   <h1>Živi zid</h1>
   <p>Uperi kameru u zid sa ulicom i konjima.</p>
-  <button id="go">Pokreni kameru</button>
+  <button id="go" disabled style="opacity:.5">Učitavam…</button>
 </div>
 <div id="hint" style="opacity:0">Uperi kameru u zid…</div>
+<button id="rec" aria-label="Snimi"></button>
+<div id="timer">● 0:00</div>
+<div id="done">
+  <video id="clip" playsinline controls loop></video>
+  <div class="row">
+    <button class="pri" id="save">Sačuvaj</button>
+    <button id="again">Snimi ponovo</button>
+  </div>
+  <p id="saveHint">Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
+</div>
 
-<video id="mural" src="mural.mp4" loop muted playsinline crossorigin="anonymous" style="display:none"></video>
 
 <script type="module">
 import * as THREE from 'three';
@@ -47,7 +72,6 @@ const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ c
 const KEY = [83, 86, 93];                                    // grey background of mural.mp4
 const debug = new URLSearchParams(location.search).has('debug');
 
-const video = document.getElementById('mural');
 const hint = document.getElementById('hint');
 
 const mindar = new MindARThree({
@@ -65,16 +89,31 @@ const size = px(MURAL.size);
 const cx = px(MURAL.centerX - TARGET_W / 2);
 const cy = px(TARGET_H / 2 - (MURAL.bottomY - MURAL.size / 2));
 
-const tex = new THREE.VideoTexture(video);
-tex.colorSpace = THREE.NoColorSpace;   // raw video values, keyed and output as-is
+// The animation is played from two frame atlases (8x8 grid of 512px frames each) instead of a <video>:
+// a looping <video> hitches when it jumps back to the start, an atlas loops perfectly.
+const FRAMES = 121, FPS = 50, GRID = 8, PER_ATLAS = GRID * GRID;
+const loader = new THREE.TextureLoader();
+const atlas = await Promise.all(['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => loader.loadAsync(u)));
+for (const t of atlas) {
+  t.colorSpace = THREE.NoColorSpace;      // raw values, keyed and output as-is
+  t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+  t.flipY = false;                        // row 0 of the grid = top of the image
+}
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { map: { value: tex }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 } },
+  uniforms: { atlasA: { value: atlas[0] }, atlasB: { value: atlas[1] }, frame: { value: 0 },
+              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
   fragmentShader: `
-    uniform sampler2D map; uniform vec3 key; uniform float fade; varying vec2 vUv;
+    uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade; varying vec2 vUv;
     void main(){
-      vec4 c = texture2D(map, vUv);
+      float f = frame;
+      bool second = f >= ${PER_ATLAS}.0;
+      if (second) f -= ${PER_ATLAS}.0;
+      vec2 cell = vec2(mod(f, ${GRID}.0), floor(f / ${GRID}.0));
+      vec2 inCell = clamp(vec2(vUv.x, 1.0 - vUv.y), 0.002, 0.998);   // stay off the cell edges
+      vec2 uv = (cell + inCell) / ${GRID}.0;
+      vec4 c = second ? texture2D(atlasB, uv) : texture2D(atlasA, uv);
       float d = distance(c.rgb, key);
       float a = smoothstep(0.05, 0.11, d) * fade;
       gl_FragColor = vec4(c.rgb, a);
@@ -92,20 +131,98 @@ if (debug) {  // faint wall photo + outline, to check alignment
 }
 
 let visible = false;
-anchor.onTargetFound = () => { visible = true; hint.style.opacity = 0; video.play(); };
+anchor.onTargetFound = () => { visible = true; hint.style.opacity = 0; };
 anchor.onTargetLost = () => { visible = false; hint.style.opacity = 1; };
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
-  video.play().then(() => video.pause()).catch(() => {});   // unlock video on iOS inside the tap
   await mindar.start();
   hint.style.opacity = 1;
+  const clock0 = performance.now();
   renderer.setAnimationLoop(() => {
+    mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
     f.value += ((visible ? 1 : 0) - f.value) * 0.15;
     renderer.render(scene, camera);
+    if (recording) compose();   // must run right after render, while the WebGL frame is still there
   });
+  recBtn.style.display = 'block';
   window.__arStarted = true;
+};
+{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru'; }
+
+// ---------------- recording: camera + AR layer composited into one canvas ----------------
+const recBtn = document.getElementById('rec'), timer = document.getElementById('timer');
+const done = document.getElementById('done'), clip = document.getElementById('clip');
+const container = document.getElementById('ar');
+const out = document.createElement('canvas'), octx = out.getContext('2d');
+let recording = false, recorder = null, chunks = [], t0 = 0, tick = null, lastFile = null;
+const MAX_SECONDS = 60;
+
+// draw an element at the same spot it sits on screen (MindAR positions video + canvas with inline px styles)
+function drawLike(el, src, s) {
+  const st = el.style, cw = container.clientWidth, ch = container.clientHeight;
+  const x = parseFloat(st.left) || 0, y = parseFloat(st.top) || 0;
+  const w = parseFloat(st.width) || cw, h = parseFloat(st.height) || ch;
+  octx.drawImage(src, x * s, y * s, w * s, h * s);
+}
+let S = 1;
+function compose() {
+  octx.fillStyle = '#000'; octx.fillRect(0, 0, out.width, out.height);
+  if (mindar.video) drawLike(mindar.video, mindar.video, S);
+  drawLike(renderer.domElement, renderer.domElement, S);
+}
+
+function pickType() {
+  const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+
+function startRec() {
+  const cw = container.clientWidth, ch = container.clientHeight;
+  S = Math.min(2, 1080 / Math.min(cw, ch));                // short side ~1080 px max
+  out.width = Math.round(cw * S / 2) * 2; out.height = Math.round(ch * S / 2) * 2;
+  compose();
+  const type = pickType();
+  recorder = new MediaRecorder(out.captureStream(30), { mimeType: type || undefined, videoBitsPerSecond: 8e6 });
+  chunks = [];
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = showClip;
+  recorder.start(500);
+  recording = true; recBtn.classList.add('on');
+  t0 = performance.now(); timer.style.display = 'block';
+  tick = setInterval(() => {
+    const s = Math.floor((performance.now() - t0) / 1000);
+    timer.textContent = `● ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (s >= MAX_SECONDS) stopRec();
+  }, 250);
+}
+function stopRec() {
+  if (!recording) return;
+  recording = false; recBtn.classList.remove('on');
+  clearInterval(tick); timer.style.display = 'none';
+  recorder.stop();
+}
+function showClip() {
+  const type = (recorder.mimeType || 'video/mp4').split(';')[0];
+  const blob = new Blob(chunks, { type });
+  const ext = type.includes('webm') ? 'webm' : 'mp4';
+  lastFile = new File([blob], `zivi-zid-${Date.now()}.${ext}`, { type });
+  if (clip.src) URL.revokeObjectURL(clip.src);
+  clip.src = URL.createObjectURL(blob);
+  done.style.display = 'flex';
+  clip.play().catch(() => {});
+  window.__lastClip = { size: blob.size, type };
+}
+recBtn.onclick = () => recording ? stopRec() : startRec();
+document.getElementById('again').onclick = () => { clip.pause(); done.style.display = 'none'; };
+document.getElementById('save').onclick = async () => {
+  if (!lastFile) return;
+  if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
+    try { await navigator.share({ files: [lastFile] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');   // fallback: plain download
+  a.href = clip.src; a.download = lastFile.name; document.body.appendChild(a); a.click(); a.remove();
 };
 </script>
 </body>

@@ -48,7 +48,6 @@
   <div id="status"></div>
   <p><code id="vals"></code></p>
 </aside>
-<video id="vid" src="mural.mp4" loop muted playsinline autoplay style="display:none"></video>
 
 <script>
 // all values in target.jpg pixels: target = wall_full.jpg cropped at y 140, 576 x 560
@@ -111,12 +110,17 @@ document.getElementById('save').onclick = async () => {
 };
 document.getElementById('reset').onclick = () => { P = { ...saved }; layout(); };
 
-// keyed video preview, same key as the AR page
-const vid = document.getElementById('vid'), cv = document.getElementById('cv'), g = cv.getContext('2d', { willReadFrequently: true });
+// keyed preview from the same frame atlases as the AR page (seamless loop)
+const FRAMES = 121, FPS = 50, GRID = 8, CELL = 512;
+const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+const cv = document.getElementById('cv'), g = cv.getContext('2d', { willReadFrequently: true });
 cv.width = cv.height = 360;
+const clock0 = performance.now();
 function draw() {
-  if (vid.readyState >= 2) {
-    g.drawImage(vid, 0, 0, 360, 360);
+  if (atl.every(i => i.complete && i.naturalWidth)) {
+    let f = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
+    const img = f >= GRID * GRID ? atl[1] : atl[0]; f %= GRID * GRID;
+    g.drawImage(img, (f % GRID) * CELL, Math.floor(f / GRID) * CELL, CELL, CELL, 0, 0, 360, 360);
     const im = g.getImageData(0, 0, 360, 360), d = im.data;
     for (let i = 0; i < d.length; i += 4) {
       const dist = Math.hypot(d[i] - KEY[0], d[i + 1] - KEY[1], d[i + 2] - KEY[2]) / 255;
@@ -132,7 +136,7 @@ function draw() {
   saved = await (await fetch('placement.json')).json();
   P = { ...saved };
   if (!wall.complete) await new Promise(r => wall.onload = r);
-  layout(); vid.play().catch(() => {}); draw();
+  layout(); draw();
 })();
 </script>
 </body>
