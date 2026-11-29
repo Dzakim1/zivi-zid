@@ -125,7 +125,66 @@ def variant_cist():
     return img
 
 
+def silueta(light_dot=0.68, outside_dot=0.62, red=(196, 40, 30)):
+    """The QR modules themselves draw the mural: inside the mural's silhouette the black and red areas are
+    solid (light modules become small paper dots), outside it the code is plain small dots."""
+    S = (n + 2 * BORDER) * M
+    img = Image.new("RGB", (S, S), PAPER)
+    d = ImageDraw.Draw(img)
+    ox = oy = BORDER * M
+    # sample the mural at each module centre (same placement as the halftone)
+    box = n * M
+    mw, mh = mural.size
+    scale = box / mh * 1.02
+    mu = mural.resize((int(mw * scale), int(mh * scale)), Image.LANCZOS)
+    px = (box - mu.width) // 2
+    py = (box - mu.height) // 2
+    def sample(r, c):
+        x, y = c * M + M // 2 - px, r * M + M // 2 - py
+        if not (0 <= x < mu.width and 0 <= y < mu.height):
+            return None
+        R, G, B, A = mu.getpixel((x, y))
+        if A < 128:
+            return None
+        if R > 150 and G < 110:
+            return "red"
+        if 0.299 * R + 0.587 * G + 0.114 * B > 165:
+            return "light"
+        return "black"
+    finder = lambda r, c: any(fr <= r < fr + 7 and fc <= c < fc + 7 for fr, fc in ((0, 0), (0, n - 7), (n - 7, 0)))
+    for r in range(n):
+        for c in range(n):
+            if finder(r, c):
+                continue
+            x, y = ox + c * M, oy + r * M
+            dark = mat[r][c]
+            if is_function(r, c):                       # timing lines + alignment pattern: plain, full modules
+                if dark:
+                    d.rectangle([x, y, x + M - 1, y + M - 1], fill=INK)
+                continue
+            k = sample(r, c)
+            if k in ("black", "red"):
+                fill = INK if k == "black" else red
+                d.rectangle([x, y, x + M - 1, y + M - 1], fill=fill)       # solid mural area
+                if not dark:                                               # light module = paper dot
+                    s = int(M * light_dot); o = (M - s) // 2
+                    d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 3, fill=PAPER)
+            elif k == "light":
+                if dark:
+                    d.rectangle([x, y, x + M - 1, y + M - 1], fill=(92, 94, 100))
+            else:
+                if dark:
+                    s = int(M * outside_dot); o = (M - s) // 2
+                    d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 2, fill=INK)
+    draw_finders(d, ox, oy)
+    return img
+
+
 if __name__ == "__main__":
+    import sys
+    if "silueta" in sys.argv:
+        silueta().save("qr-print/4_silueta.png", dpi=(300, 300))
+        sys.exit()
     ht = halftone()
     ht.save("qr-print/1_halftone.png", dpi=(300, 300))
     variant_kuca(ht).save("qr-print/2_kuca.png", dpi=(300, 300))
