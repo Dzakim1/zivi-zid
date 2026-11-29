@@ -116,15 +116,17 @@ const hint = document.getElementById('hint');
 
 const mindar = new MindARThree({
   container: document.getElementById('ar'),
-  imageTargetSrc: 'targets.mind',
+  imageTargetSrc: /^[\w-]+\.mind$/.test(Q.get('mind') || '') ? Q.get('mind') : 'targets.mind',   // ?mind= test marker
   uiScanning: 'no', uiLoading: 'no',
   // One-euro filter: minCF = smoothing when still (lower = steadier), beta = how fast it catches up when moving
   // (higher = less lag). Overridable from the URL for on-site tuning: ?cf=0.001&beta=1000
   filterMinCF: +(Q.get('cf') ?? 0.001), filterBeta: +(Q.get('beta') ?? 1000),
 });
 const { renderer, scene, camera } = mindar;
-const anchor = mindar.addAnchor(0);
-window.__anchor = anchor;
+// two markers of the same wall in the same frame: 0 = day photo, 1 = night photo (aligned by align_night.py)
+const anchors = [mindar.addAnchor(0), mindar.addAnchor(1)];
+const anchor = anchors[0];
+window.__anchor = anchor; window.__anchors = anchors;
 
 // target units: 1 = full target width, origin = target center, y up
 const px = v => v / TARGET_W;
@@ -165,6 +167,7 @@ const mat = new THREE.ShaderMaterial({
 const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
 plane.position.set(cx, cy, 0.001);
 anchor.group.add(plane);
+anchors[1].group.add(plane.clone());          // same mesh + material, same placement
 
 if (debug) {  // faint wall photo + outline, to check alignment
   const t = new THREE.TextureLoader().load('target.jpg');
@@ -174,13 +177,18 @@ if (debug) {  // faint wall photo + outline, to check alignment
 }
 
 let visible = false;
-anchor.onTargetFound = () => { visible = true; hint.style.opacity = 0; };
-anchor.onTargetLost = () => { visible = false; hint.style.opacity = 1; };
+const refresh = () => { visible = anchors.some(a => a.visible); hint.style.opacity = visible ? 0 : 1; };
+for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
   await mindar.start();
   if (!Q.has('live')) syncCameraToTracking();   // ?live = old behaviour (live video, mural lags behind)
+  if (Q.has('marker')) {                          // test: ?marker=1 uses only the night photo, ?marker=0 only the day photo
+    const ctrl = mindar.controller, only = +Q.get('marker');
+    ctrl.interestedTargetIndex = only;
+    ctrl.trackingStates.forEach((s, i) => { if (i !== only) { s.isTracking = false; s.showing = false; } });
+  }
   hint.style.opacity = 1;
   const clock0 = performance.now();
   renderer.setAnimationLoop(() => {
