@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
   #ar { position: fixed; inset: 0; }
   /* start / loading screen: the mural animating on its own grey, darkened, title on top */
-  #start { position: fixed; inset: 0; z-index: 10; background: #53565d; color: #fff; overflow: hidden; }
+  #start { position: fixed; inset: 0; z-index: 10; background: #2a2b2e url(wall_full.jpg) center 30% / cover; color: #fff; overflow: hidden; }
   #startArt { position: absolute; left: 50%; top: 50%; width: min(118vw, 92vh); aspect-ratio: 1; transform: translate(-50%, -46%); }
   #start::after { content: ""; position: absolute; inset: 0; pointer-events: none;
                   background: linear-gradient(180deg, rgba(10,10,12,.82) 0%, rgba(10,10,12,.25) 32%, rgba(10,10,12,.2) 58%, rgba(10,10,12,.88) 100%); }
@@ -59,7 +59,7 @@
     <p class="credit">Remed · The Only Truth · 2009</p>
   </div>
   <div id="startBottom">
-    <p>Uperi kameru u zid sa ulicom i konjima.</p>
+    <p>Uperi kameru u zid gde je mural.</p>
     <button id="go" disabled style="opacity:.5">Učitavam…</button>
   </div>
 </div>
@@ -77,16 +77,25 @@
 
 
 <script>
-// start screen: play the mural from the same frame atlases (its grey background = the screen's grey)
+// start screen: play the mural from the same frame atlases over the wall photo, grey keyed out
 (() => {
-  const cv = document.getElementById('startArt'), g = cv.getContext('2d'), start = document.getElementById('start');
+  const cv = document.getElementById('startArt'), g = cv.getContext('2d', { willReadFrequently: true }), start = document.getElementById('start');
   const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
   const t0 = performance.now();
   (function draw() {
     if (start.style.display === 'none') return;
     let f = Math.floor((performance.now() - t0) / 20) % 121;
     const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
-    if (img.complete && img.naturalWidth) g.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+    if (img.complete && img.naturalWidth) {
+      g.clearRect(0, 0, 512, 512);
+      g.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+      const im = g.getImageData(0, 0, 512, 512), d = im.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const t = Math.min(1, Math.max(0, (Math.hypot(d[i] - 83, d[i + 1] - 86, d[i + 2] - 93) / 255 - 0.05) / 0.06));
+        d[i + 3] = 255 * t * t * (3 - 2 * t);
+      }
+      g.putImageData(im, 0, 0);
+    }
     requestAnimationFrame(draw);
   })();
 })();
