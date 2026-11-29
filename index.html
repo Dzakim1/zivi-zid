@@ -141,18 +141,52 @@ anchor.onTargetLost = () => { visible = false; hint.style.opacity = 1; };
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
   await mindar.start();
+  if (!Q.has('live')) syncCameraToTracking();   // ?live = old behaviour (live video, mural lags behind)
   hint.style.opacity = 1;
   const clock0 = performance.now();
   renderer.setAnimationLoop(() => {
+    if (camFrame) Object.assign(camFrame.style, { top: mindar.video.style.top, left: mindar.video.style.left,
+                                                  width: mindar.video.style.width, height: mindar.video.style.height });
     mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
     f.value += ((visible ? 1 : 0) - f.value) * 0.15;
     renderer.render(scene, camera);
     if (recording) compose();   // must run right after render, while the WebGL frame is still there
+    if (window.__probe) window.__probe();   // test hook
   });
   recBtn.style.display = 'block';
   window.__arStarted = true;
 };
+// ---------------- glue: show the exact camera frame the wall position was computed from ----------------
+// MindAR shows the live <video>, but computing the wall position takes a few frames, so the mural trails
+// behind the wall whenever the phone moves. Here every frame MindAR analyses is first copied into a canvas;
+// that canvas (not the live video) is what you see, and it is swapped in together with the pose computed
+// from it. Camera image and mural then always belong to the same moment, so the mural stays glued.
+let camFrame = null;
+function syncCameraToTracking() {
+  const ctrl = mindar.controller, vid = mindar.video;
+  const w = vid.videoWidth, h = vid.videoHeight;
+  const pending = document.createElement('canvas'); pending.width = w; pending.height = h;
+  camFrame = document.createElement('canvas'); camFrame.width = w; camFrame.height = h;
+  camFrame.style.position = 'absolute'; camFrame.style.zIndex = '-1';
+  vid.after(camFrame);
+  const pctx = pending.getContext('2d'), fctx = camFrame.getContext('2d');
+  fctx.drawImage(vid, 0, 0, w, h);
+  vid.style.opacity = '0';                               // keep it playing, just not visible
+  const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
+  ctrl.inputLoader.loadInput = () => { pctx.drawImage(vid, 0, 0, w, h); return load(pending); };
+  const upd = ctrl.onUpdate; let queued = [];
+  ctrl.onUpdate = e => {
+    if (e.type === 'updateMatrix') { queued.push(e); return; }     // hold the pose until its frame is shown
+    if (e.type === 'processDone') {
+      fctx.drawImage(pending, 0, 0);
+      for (const q of queued) upd(q);
+      queued = [];
+    }
+    upd(e);
+  };
+}
+
 { const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru'; }
 
 // ---------------- recording: camera + AR layer composited into one canvas ----------------
@@ -173,9 +207,11 @@ function drawLike(el, src, s) {
 let S = 1;
 function compose() {
   octx.fillStyle = '#000'; octx.fillRect(0, 0, out.width, out.height);
-  if (mindar.video) drawLike(mindar.video, mindar.video, S);
+  if (mindar.video) drawLike(mindar.video, camFrame || mindar.video, S);
   drawLike(renderer.domElement, renderer.domElement, S);
 }
+
+window.__compose = () => { if (!recording && out.width !== 360) { out.width = 360; out.height = Math.round(360 * container.clientHeight / container.clientWidth); S = 360 / container.clientWidth; } compose(); return out; };   // for tests
 
 function pickType() {
   const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
