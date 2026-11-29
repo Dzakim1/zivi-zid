@@ -25,17 +25,31 @@ ver = q.version
 mural = Image.open("qr-print/_mural_cut.png").convert("RGBA")
 
 
+def set_version(v, size_px=2160):
+    """Rebuild the code at a given QR version (higher = more, smaller squares = finer mural)."""
+    global q, mat, n, ver, M
+    q = qrcode.QRCode(version=v, error_correction=qrcode.constants.ERROR_CORRECT_H, border=0)
+    q.add_data(URL); q.make(fit=False)
+    mat = q.get_matrix(); n = len(mat); ver = q.version
+    M = size_px // (n + 2 * BORDER)
+
+
 def is_function(r, c):
-    """Finder patterns (+separators), timing lines and the alignment pattern must stay solid."""
+    """Finder patterns (+separators), timing lines, alignment patterns and version info must stay plain."""
     for fr, fc in ((0, 0), (0, n - 7), (n - 7, 0)):
         if fr - 1 <= r <= fr + 7 and fc - 1 <= c <= fc + 7:
             return True
     if r == 6 or c == 6:
         return True
-    if ver >= 2:
-        a = n - 7
-        if a - 2 <= r <= a + 2 and a - 2 <= c <= a + 2:
-            return True
+    pos = qrcode.util.pattern_position(ver)
+    for ar in pos:
+        for ac in pos:
+            if (ar <= 8 and ac <= 8) or (ar <= 8 and ac >= n - 9) or (ar >= n - 9 and ac <= 8):
+                continue                                   # those would sit on a finder
+            if abs(r - ar) <= 2 and abs(c - ac) <= 2:
+                return True
+    if ver >= 7 and ((r < 6 and n - 11 <= c < n - 8) or (c < 6 and n - 11 <= r < n - 8)):
+        return True
     return False
 
 
@@ -125,7 +139,7 @@ def variant_cist():
     return img
 
 
-def silueta(light_dot=0.68, outside_dot=0.62, red=(196, 40, 30)):
+def silueta(light_dot=0.68, outside_dot=0.62, red=(196, 40, 30), round_=False, accent=RED):
     """The QR modules themselves draw the mural: inside the mural's silhouette the black and red areas are
     solid (light modules become small paper dots), outside it the code is plain small dots."""
     S = (n + 2 * BORDER) * M
@@ -152,6 +166,7 @@ def silueta(light_dot=0.68, outside_dot=0.62, red=(196, 40, 30)):
             return "light"
         return "black"
     finder = lambda r, c: any(fr <= r < fr + 7 and fc <= c < fc + 7 for fr, fc in ((0, 0), (0, n - 7), (n - 7, 0)))
+    kind = [[None if (finder(r, c) or is_function(r, c)) else sample(r, c) for c in range(n)] for r in range(n)]
     for r in range(n):
         for c in range(n):
             if finder(r, c):
@@ -160,23 +175,45 @@ def silueta(light_dot=0.68, outside_dot=0.62, red=(196, 40, 30)):
             dark = mat[r][c]
             if is_function(r, c):                       # timing lines + alignment pattern: plain, full modules
                 if dark:
-                    d.rectangle([x, y, x + M - 1, y + M - 1], fill=INK)
+                    if round_:
+                        d.ellipse([x + 2, y + 2, x + M - 3, y + M - 3], fill=INK)
+                    else:
+                        d.rectangle([x, y, x + M - 1, y + M - 1], fill=INK)
                 continue
-            k = sample(r, c)
+            k = kind[r][c]
             if k in ("black", "red"):
                 fill = INK if k == "black" else red
-                d.rectangle([x, y, x + M - 1, y + M - 1], fill=fill)       # solid mural area
+                if round_:                                                 # soft blobs: circles bridged to same-colour neighbours
+                    d.ellipse([x, y, x + M - 1, y + M - 1], fill=fill)
+                    if c + 1 < n and kind[r][c + 1] == k:
+                        d.rectangle([x + M // 2, y, x + M + M // 2, y + M - 1], fill=fill)
+                    if r + 1 < n and kind[r + 1][c] == k:
+                        d.rectangle([x, y + M // 2, x + M - 1, y + M + M // 2], fill=fill)
+                else:
+                    d.rectangle([x, y, x + M - 1, y + M - 1], fill=fill)   # solid mural area
+    # second pass: light dots on top of the solid areas (so bridges never cover them)
+    for r in range(n):
+        for c in range(n):
+            k = kind[r][c]
+            x, y = ox + c * M, oy + r * M
+            dark = mat[r][c]
+            if k in ("black", "red"):
                 if not dark:                                               # light module = paper dot
                     s = int(M * light_dot); o = (M - s) // 2
-                    d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 3, fill=PAPER)
+                    if round_:
+                        d.ellipse([x + o, y + o, x + o + s, y + o + s], fill=PAPER)
+                    else:
+                        d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 3, fill=PAPER)
             elif k == "light":
                 if dark:
-                    d.rectangle([x, y, x + M - 1, y + M - 1], fill=(92, 94, 100))
-            else:
-                if dark:
-                    s = int(M * outside_dot); o = (M - s) // 2
-                    d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 2, fill=INK)
-    draw_finders(d, ox, oy)
+                    if round_:
+                        d.ellipse([x + 2, y + 2, x + M - 3, y + M - 3], fill=(92, 94, 100))
+                    else:
+                        d.rectangle([x, y, x + M - 1, y + M - 1], fill=(92, 94, 100))
+            elif k is None and dark and not is_function(r, c) and not any(fr <= r < fr + 7 and fc <= c < fc + 7 for fr, fc in ((0, 0), (0, n - 7), (n - 7, 0))):
+                s = int(M * outside_dot); o = (M - s) // 2
+                d.rounded_rectangle([x + o, y + o, x + o + s, y + o + s], radius=s // 2, fill=INK)
+    draw_finders(d, ox, oy, accent=accent)
     return img
 
 
@@ -184,6 +221,14 @@ if __name__ == "__main__":
     import sys
     if "silueta" in sys.argv:
         silueta().save("qr-print/4_silueta.png", dpi=(300, 300))
+        sys.exit()
+    if "varijante" in sys.argv:
+        V = [("6_fina", 8, {}), ("7_okrugla", 5, {"round_": True}), ("8_fina_okrugla", 8, {"round_": True}),
+             ("9_crni_uglovi", 5, {"accent": INK}), ("10_fina_crni_uglovi", 8, {"accent": INK})]
+        for name, v, kw in V:
+            set_version(v)
+            silueta(**kw).save(f"qr-print/{name}.png", dpi=(300, 300))
+            print(name, "version", v, "modules", n)
         sys.exit()
     ht = halftone()
     ht.save("qr-print/1_halftone.png", dpi=(300, 300))
