@@ -70,7 +70,8 @@ const TARGET_W = 576, TARGET_H = 560;
 // placement.json is written by editor.html: { centerX, bottomY, size } in target.jpg pixels
 const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ centerX: 242, bottomY: 545, size: 357 }));
 const KEY = [83, 86, 93];                                    // grey background of mural.mp4
-const debug = new URLSearchParams(location.search).has('debug');
+const Q = new URLSearchParams(location.search);
+const debug = Q.has('debug');
 
 const hint = document.getElementById('hint');
 
@@ -78,10 +79,13 @@ const mindar = new MindARThree({
   container: document.getElementById('ar'),
   imageTargetSrc: 'targets.mind',
   uiScanning: 'no', uiLoading: 'no',
-  filterMinCF: 0.0001, filterBeta: 0.001,   // stronger smoothing than default = less jitter
+  // One-euro filter: minCF = smoothing when still (lower = steadier), beta = how fast it catches up when moving
+  // (higher = less lag). Overridable from the URL for on-site tuning: ?cf=0.001&beta=1000
+  filterMinCF: +(Q.get('cf') ?? 0.001), filterBeta: +(Q.get('beta') ?? 1000),
 });
 const { renderer, scene, camera } = mindar;
 const anchor = mindar.addAnchor(0);
+window.__anchor = anchor;
 
 // target units: 1 = full target width, origin = target center, y up
 const px = v => v / TARGET_W;
