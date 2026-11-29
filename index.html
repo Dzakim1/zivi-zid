@@ -3,15 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Živi zid</title>
+<title>Mural before Kural</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
   #ar { position: fixed; inset: 0; }
-  #start { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
-           justify-content: center; gap: 18px; background: #0d0d0d; color: #fff; text-align: center; padding: 24px; }
-  #start h1 { margin: 0; font-size: 28px; letter-spacing: .02em; }
-  #start p { margin: 0; opacity: .7; max-width: 300px; line-height: 1.4; }
-  #start button { font: 600 18px system-ui; padding: 16px 36px; border: 0; border-radius: 999px; background: #e8432e; color: #fff; }
+  /* start / loading screen: the mural animating on its own grey, darkened, title on top */
+  #start { position: fixed; inset: 0; z-index: 10; background: #53565d; color: #fff; overflow: hidden; }
+  #startArt { position: absolute; left: 50%; top: 50%; width: min(118vw, 92vh); aspect-ratio: 1; transform: translate(-50%, -46%); }
+  #start::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                  background: linear-gradient(180deg, rgba(10,10,12,.82) 0%, rgba(10,10,12,.25) 32%, rgba(10,10,12,.2) 58%, rgba(10,10,12,.88) 100%); }
+  #startTop, #startBottom { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; padding: 0 24px; }
+  #startTop { top: calc(44px + env(safe-area-inset-top)); }
+  #startBottom { bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  #start h1 { margin: 0; font: 900 clamp(40px, 13vw, 64px)/0.92 system-ui, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+  #start h1 span { display: block; color: #e8432e; }
+  #start .credit { margin: 12px 0 0; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
+  #start p { margin: 0; opacity: .8; max-width: 300px; line-height: 1.4; }
+  #start button { font: 700 18px system-ui; padding: 17px 40px; border: 0; border-radius: 999px; background: #e8432e; color: #fff;
+                  box-shadow: 0 6px 24px rgba(232,67,46,.45); }
   #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
           font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
   /* record button */
@@ -44,9 +53,15 @@
 <body>
 <div id="ar"></div>
 <div id="start">
-  <h1>Živi zid</h1>
-  <p>Uperi kameru u zid sa ulicom i konjima.</p>
-  <button id="go" disabled style="opacity:.5">Učitavam…</button>
+  <canvas id="startArt" width="512" height="512"></canvas>
+  <div id="startTop">
+    <h1>Mural <span>before Kural</span></h1>
+    <p class="credit">Remed · The Only Truth · 2009</p>
+  </div>
+  <div id="startBottom">
+    <p>Uperi kameru u zid sa ulicom i konjima.</p>
+    <button id="go" disabled style="opacity:.5">Učitavam…</button>
+  </div>
 </div>
 <div id="hint" style="opacity:0">Uperi kameru u zid…</div>
 <button id="rec" aria-label="Snimi"></button>
@@ -61,6 +76,21 @@
 </div>
 
 
+<script>
+// start screen: play the mural from the same frame atlases (its grey background = the screen's grey)
+(() => {
+  const cv = document.getElementById('startArt'), g = cv.getContext('2d'), start = document.getElementById('start');
+  const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+  const t0 = performance.now();
+  (function draw() {
+    if (start.style.display === 'none') return;
+    let f = Math.floor((performance.now() - t0) / 20) % 121;
+    const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
+    if (img.complete && img.naturalWidth) g.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+    requestAnimationFrame(draw);
+  })();
+})();
+</script>
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
