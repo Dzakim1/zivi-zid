@@ -122,7 +122,7 @@ import { MindARThree } from 'mindar-image-three';
 // ---- wall geometry: target.jpg is 576 x 560 px; 1 target unit = full target width, origin = center, y up ----
 const TARGET_W = 576, TARGET_H = 560;
 const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ centerX: 283, bottomY: 604, size: 496 }));
-const KEY = [83, 86, 93];                                    // grey background of the mural = the "old wall" colour
+const KEY = [53, 53, 53];                                    // grey background of the mural = the "old wall" colour
 const Q = new URLSearchParams(location.search);
 const debug = Q.has('debug');
 const hint = document.getElementById('hint');

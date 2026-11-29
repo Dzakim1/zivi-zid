@@ -97,7 +97,7 @@
       g.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
       const im = g.getImageData(0, 0, 512, 512), d = im.data;
       for (let i = 0; i < d.length; i += 4) {
-        const t = Math.min(1, Math.max(0, (Math.hypot(d[i] - 83, d[i + 1] - 86, d[i + 2] - 93) / 255 - 0.05) / 0.06));
+        const t = Math.min(1, Math.max(0, (Math.hypot(d[i] - 53, d[i + 1] - 53, d[i + 2] - 53) / 255 - 0.05) / 0.06));
         d[i + 3] = 255 * t * t * (3 - 2 * t);
       }
       g.putImageData(im, 0, 0);
@@ -114,7 +114,7 @@ import { MindARThree } from 'mindar-image-three';
 const TARGET_W = 576, TARGET_H = 560;
 // placement.json is written by editor.html: { centerX, bottomY, size } in target.jpg pixels
 const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ centerX: 242, bottomY: 545, size: 357 }));
-const KEY = [83, 86, 93];                                    // grey background of mural.mp4
+const KEY = [53, 53, 53];                                    // grey background of the mural animation (mural 3.mp4)
 const Q = new URLSearchParams(location.search);
 const debug = Q.has('debug');
 
