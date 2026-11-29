@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<base href="../"><!-- lives in /greb/, uses the main page's files (atlases, targets.mind, placement.json…) -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mural before Kural · Greb</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif;
+               touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #ar { position: fixed; inset: 0; }
+  /* start screen: wall photo, the mural peeking through scratches that draw themselves */
+  #start { position: fixed; inset: 0; z-index: 10; background: #2a2b2e url(wall_full.jpg) center 30% / cover; color: #fff; overflow: hidden; }
+  #startArt { position: absolute; left: 50%; top: 50%; width: min(118vw, 92vh); aspect-ratio: 1; transform: translate(-50%, -46%); }
+  #start::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                  background: linear-gradient(180deg, rgba(10,10,12,.82) 0%, rgba(10,10,12,.25) 32%, rgba(10,10,12,.2) 58%, rgba(10,10,12,.88) 100%); }
+  #startTop, #startBottom { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; padding: 0 24px; }
+  #startTop { top: calc(44px + env(safe-area-inset-top)); }
+  #startBottom { bottom: calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  #start h1 { margin: 0; font: 900 clamp(40px, 13vw, 64px)/0.92 system-ui, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+  #start h1 span { display: block; color: #e8432e; }
+  #start .credit { margin: 12px 0 0; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
+  #start p { margin: 0; opacity: .8; max-width: 300px; line-height: 1.4; }
+  #start button { font: 700 18px system-ui; padding: 17px 40px; border: 0; border-radius: 999px; background: #e8432e; color: #fff;
+                  box-shadow: 0 6px 24px rgba(232,67,46,.45); }
+  #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
+          font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
+  /* record button */
+  #rec { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
+         width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: transparent; padding: 0; display: none; }
+  #rec::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #e8432e; transition: all .2s; }
+  #rec.on::after { inset: 20px; border-radius: 6px; }
+  /* repaint the wall (clear all scratches) */
+  #wipe { position: fixed; right: 18px; bottom: calc(40px + env(safe-area-inset-bottom)); z-index: 6; display: none;
+          width: 52px; height: 52px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; font: 600 24px system-ui; }
+  #timer { position: fixed; top: calc(18px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6;
+           background: #e8432e; color: #fff; font: 600 15px system-ui; padding: 6px 14px; border-radius: 999px; display: none; }
+  /* preview after recording */
+  #done { position: fixed; inset: 0; z-index: 20; background: #0d0d0d; display: none; flex-direction: column;
+          align-items: center; justify-content: center; gap: 16px; padding: 20px; box-sizing: border-box; }
+  #done video { max-width: 100%; max-height: 70vh; border-radius: 12px; background: #000; }
+  #done .row { display: flex; gap: 12px; }
+  #done button, #done a { font: 600 16px system-ui; padding: 14px 24px; border: 0; border-radius: 999px; color: #fff;
+          background: #333; text-decoration: none; }
+  #done .pri { background: #e8432e; }
+  #done p { color: #aaa; margin: 0; font-size: 13px; text-align: center; max-width: 320px; }
+  .mindar-ui-overlay { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+} }
+</script>
+</head>
+<body>
+<div id="ar"></div>
+<div id="start">
+  <canvas id="startArt" width="512" height="512"></canvas>
+  <div id="startTop">
+    <h1>Mural <span>before Kural</span></h1>
+    <p class="credit">Remed · The Only Truth · 2009</p>
+  </div>
+  <div id="startBottom">
+    <p>Uperi kameru u zid i grebi prstom.</p>
+    <button id="go" disabled style="opacity:.5">Učitavam…</button>
+  </div>
+</div>
+<div id="hint" style="opacity:0">Uperi kameru u zid…</div>
+<button id="rec" aria-label="Snimi"></button>
+<button id="wipe" aria-label="Okreči zid ponovo">↺</button>
+<div id="timer">● 0:00</div>
+<div id="done">
+  <video id="clip" playsinline controls loop></video>
+  <div class="row">
+    <button class="pri" id="save">Sačuvaj</button>
+    <button id="again">Snimi ponovo</button>
+  </div>
+  <p id="saveHint">Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
+</div>
+
+
+<script>
+// start screen: the mural animating, visible only through scratch strokes that draw themselves and slowly heal
+(() => {
+  const cv = document.getElementById('startArt'), g = cv.getContext('2d', { willReadFrequently: true }), start = document.getElementById('start');
+  const mask = document.createElement('canvas'); mask.width = mask.height = 512;
+  const mg = mask.getContext('2d');
+  const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+  const t0 = performance.now();
+  let pen = null;
+  function newStroke() { pen = { x: 120 + Math.random() * 270, y: 120 + Math.random() * 270, a: Math.random() * 6.28, life: 60 + Math.random() * 50 }; }
+  (function draw() {
+    if (start.style.display === 'none') return;
+    // scratch pen wanders, the mask slowly fades back (paint "heals") so it never fills up
+    mg.globalCompositeOperation = 'destination-out'; mg.fillStyle = 'rgba(0,0,0,.006)'; mg.fillRect(0, 0, 512, 512);
+    mg.globalCompositeOperation = 'source-over'; mg.fillStyle = '#fff';
+    if (!pen || pen.life-- <= 0) newStroke();
+    for (let k = 0; k < 3; k++) {
+      pen.a += (Math.random() - 0.5) * 0.5; pen.x += Math.cos(pen.a) * 3; pen.y += Math.sin(pen.a) * 3;
+      if (pen.x < 60 || pen.x > 450 || pen.y < 60 || pen.y > 450) pen.a += Math.PI;
+      mg.beginPath(); mg.arc(pen.x, pen.y, 16 + Math.random() * 6, 0, 6.28); mg.fill();
+    }
+    let f = Math.floor((performance.now() - t0) / 20) % 121;
+    const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
+    if (img.complete && img.naturalWidth) {
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, 512, 512);
+      g.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(mask, 0, 0);
+    }
+    requestAnimationFrame(draw);
+  })();
+})();
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+
+// ---- wall geometry: target.jpg is 576 x 560 px; 1 target unit = full target width, origin = center, y up ----
+const TARGET_W = 576, TARGET_H = 560;
+const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ centerX: 283, bottomY: 604, size: 496 }));
+const KEY = [83, 86, 93];                                    // grey background of the mural = the "old wall" colour
+const Q = new URLSearchParams(location.search);
+const debug = Q.has('debug');
+const hint = document.getElementById('hint');
+
+const mindar = new MindARThree({
+  container: document.getElementById('ar'),
+  imageTargetSrc: /^[\w-]+\.mind$/.test(Q.get('mind') || '') ? Q.get('mind') : 'targets.mind',
+  uiScanning: 'no', uiLoading: 'no',
+  filterMinCF: +(Q.get('cf') ?? 0.001), filterBeta: +(Q.get('beta') ?? 1000),
+});
+const { renderer, scene, camera } = mindar;
+// two markers of the same wall in the same frame: 0 = day photo, 1 = night photo
+const anchors = [mindar.addAnchor(0), mindar.addAnchor(1)];
+window.__anchors = anchors;
+
+const px = v => v / TARGET_W;
+const TH = TARGET_H / TARGET_W;                              // target height in target units
+// mural square (target units)
+const mSize = px(MURAL.size);
+const mX0 = px(MURAL.centerX - MURAL.size / 2 - TARGET_W / 2);
+const mY0 = px(TARGET_H / 2 - MURAL.bottomY);
+// scratch surface = the whole wall photo plus the mural square (the mural hangs a bit below the photo)
+const sX0 = Math.min(-0.5, mX0), sX1 = Math.max(0.5, mX0 + mSize);
+const sY0 = Math.min(-TH / 2, mY0), sY1 = Math.max(TH / 2, mY0 + mSize);
+const sW = sX1 - sX0, sH = sY1 - sY0;
+
+// ---------------- scratch mask: a canvas in WALL space (u,v of the scratch surface) ----------------
+const MW = 1024, MH = Math.round(1024 * sH / sW);
+const maskCv = document.createElement('canvas'); maskCv.width = MW; maskCv.height = MH;
+const mctx = maskCv.getContext('2d');
+const clearMask = () => { mctx.globalCompositeOperation = 'source-over'; mctx.fillStyle = '#000'; mctx.fillRect(0, 0, MW, MH); };
+clearMask();
+const maskTex = new THREE.CanvasTexture(maskCv);
+maskTex.colorSpace = THREE.NoColorSpace; maskTex.generateMipmaps = false; maskTex.minFilter = THREE.LinearFilter;
+
+// a few ragged brush tips (soft core, torn edge) so strokes don't look like a round airbrush
+const BR = 128;
+const brushes = [0, 1, 2, 3].map(() => {
+  const b = document.createElement('canvas'); b.width = b.height = BR;
+  const c = b.getContext('2d'), N = 48, ph = Array.from({ length: 4 }, () => Math.random() * 6.28);
+  c.beginPath();
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * 6.283;
+    const r = BR * 0.36 * (1 + 0.10 * Math.sin(a * 3 + ph[0]) + 0.07 * Math.sin(a * 7 + ph[1]) + 0.06 * (Math.random() - 0.5));
+    const x = BR / 2 + Math.cos(a) * r, y = BR / 2 + Math.sin(a) * r;
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+  const gr = c.createRadialGradient(BR / 2, BR / 2, 0, BR / 2, BR / 2, BR * 0.46);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,.15)');
+  c.fillStyle = gr; c.fill();
+  return b;
+});
+const BRUSH_R = Math.round(Q.get('brush') ?? 34);            // brush radius in mask pixels (~3% of wall width)
+
+function stamp(x, y) {
+  const r = BRUSH_R * (0.85 + Math.random() * 0.3);
+  mctx.save();
+  mctx.translate(x, y); mctx.rotate(Math.random() * 6.283);
+  mctx.globalCompositeOperation = 'lighter';
+  mctx.globalAlpha = 0.55;
+  mctx.drawImage(brushes[(Math.random() * 4) | 0], -r * 1.4, -r * 1.4, r * 2.8, r * 2.8);
+  mctx.restore();
+  // chipped paint crumbs just outside the stroke
+  mctx.globalCompositeOperation = 'lighter'; mctx.fillStyle = '#fff';
+  for (let k = 0; k < 2; k++) {
+    if (Math.random() > 0.45) continue;
+    const a = Math.random() * 6.283, d = r * (1.05 + Math.random() * 0.6), s = 1.5 + Math.random() * 3.5;
+    mctx.beginPath(); mctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, s, 0, 6.283); mctx.fill();
+  }
+}
+let last = null;                                            // last stroke point in mask pixels
+function scratchTo(u, v) {
+  const x = u * MW, y = (1 - v) * MH;
+  if (last) {
+    const dx = x - last.x, dy = y - last.y, d = Math.hypot(dx, dy);
+    if (d > BRUSH_R * 6) { last = null; }                   // jumped (tracking glitch) — start a new stroke
+    else {
+      const step = BRUSH_R * 0.3, n = Math.max(1, Math.floor(d / step));
+      for (let i = 1; i <= n; i++) stamp(last.x + dx * i / n, last.y + dy * i / n);
+      last = { x, y };
+      maskTex.needsUpdate = true;
+      return;
+    }
+  }
+  stamp(x, y); last = { x, y };
+  maskTex.needsUpdate = true;
+}
+
+// ---------------- mural atlases ----------------
+const FRAMES = 121, FPS = 50, GRID = 8, PER_ATLAS = GRID * GRID;
+const loader = new THREE.TextureLoader();
+const [atlasA, atlasB, wallTex] = await Promise.all(['mural_atlas_1.jpg', 'mural_atlas_2.jpg', 'target.jpg'].map(u => loader.loadAsync(u)));
+for (const t of [atlasA, atlasB]) {
+  t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.flipY = false;
+}
+wallTex.colorSpace = THREE.NoColorSpace;
+
+const mat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: {
+    mask: { value: maskTex }, atlasA: { value: atlasA }, atlasB: { value: atlasB }, wall: { value: wallTex },
+    frame: { value: 0 }, fade: { value: 0 }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) },
+    surf: { value: new THREE.Vector4(sX0, sY0, sW, sH) }, mural: { value: new THREE.Vector3(mX0, mY0, mSize) },
+    th: { value: TH }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) },
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+  fragmentShader: `
+    uniform sampler2D mask, atlasA, atlasB, wall; uniform float frame, fade, th; uniform vec3 key, mural;
+    uniform vec4 surf; uniform vec2 texel; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+      return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+1.), f.x), f.y); }
+    void main(){
+      float m = texture2D(mask, vUv).r;
+      if (m < 0.02) discard;                                  // untouched wall: show the camera as is
+      vec2 P = surf.xy + vUv * surf.zw;                       // position on the wall, target units
+      // torn, irregular paint edge
+      float n = noise(vUv * vec2(260., 260. * surf.w / surf.z)) * 0.6 + noise(vUv * 900.) * 0.4;
+      float e = m + (n - 0.5) * 0.32;
+      float reveal = smoothstep(0.50, 0.56, e);
+      float lip = smoothstep(0.26, 0.34, e) * (1. - reveal);  // ring of lifted paint around the hole
+      // what was under the paint: the old mural on its grey wall
+      vec3 old = key + (hash(floor(vUv * 700.)) - 0.5) * 0.035;
+      vec2 mu = (P - mural.xy) / mural.z;
+      if (mu.x > 0. && mu.x < 1. && mu.y > 0. && mu.y < 1.) {
+        float f = frame; bool second = f >= ${PER_ATLAS}.0; if (second) f -= ${PER_ATLAS}.0;
+        vec2 cell = vec2(mod(f, ${GRID}.0), floor(f / ${GRID}.0));
+        vec2 uv = (cell + clamp(vec2(mu.x, 1. - mu.y), 0.002, 0.998)) / ${GRID}.0;
+        old = (second ? texture2D(atlasB, uv) : texture2D(atlasA, uv)).rgb;
+      }
+      // the hole sits a bit deeper than the paint: shadow along its upper-left edge
+      float mUL = texture2D(mask, vUv + vec2(-texel.x, texel.y) * 5.).r;
+      float shade = mix(0.55, 1.0, smoothstep(0.50, 0.85, min(m, mUL + 0.15)));
+      old *= shade;
+      // current paint colour for the lifted edge, from the wall photo (brighter, it catches light)
+      vec2 wu = clamp(vec2(P.x + 0.5, P.y / th + 0.5), 0.001, 0.999);
+      vec3 paint = texture2D(wall, wu).rgb;
+      vec3 lipCol = min(vec3(1.), paint * 1.18 + 0.10);
+      vec3 col = mix(lipCol, old, reveal);
+      float a = max(reveal, lip * 0.85) * fade;
+      gl_FragColor = vec4(col, a);
+    }`,
+});
+const geo = new THREE.PlaneGeometry(sW, sH);
+const surfaces = anchors.map(a => {
+  const s = new THREE.Mesh(geo, mat);
+  s.position.set(sX0 + sW / 2, sY0 + sH / 2, 0.001);
+  a.group.add(s);
+  return s;
+});
+
+if (debug) {
+  const ref = new THREE.Mesh(new THREE.PlaneGeometry(1, TH), new THREE.MeshBasicMaterial({ map: wallTex, transparent: true, opacity: 0.35 }));
+  anchors[0].group.add(ref);
+}
+
+let visible = false;
+const refresh = () => { visible = anchors.some(a => a.visible); hint.style.opacity = visible ? 0 : 1; };
+for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
+
+// ---------------- touch → wall: raycast from the finger to the tracked wall ----------------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function wallUV(clientX, clientY) {
+  const r = renderer.domElement.getBoundingClientRect();     // MindAR sizes the canvas bigger than the screen
+  ndc.set((clientX - r.left) / r.width * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  for (let i = 0; i < anchors.length; i++) {
+    if (!anchors[i].visible) continue;
+    anchors[i].group.updateMatrixWorld(true);
+    const hit = ray.intersectObject(surfaces[i], false)[0];
+    if (hit) return hit.uv;
+  }
+  return null;
+}
+let down = false;
+const blocked = t => t.closest && t.closest('button, #done, #start');
+addEventListener('pointerdown', e => { if (blocked(e.target)) return; down = true; last = null; onMove(e); });
+addEventListener('pointermove', e => { if (down) onMove(e); });
+addEventListener('pointerup', () => { down = false; last = null; });
+addEventListener('pointercancel', () => { down = false; last = null; });
+function onMove(e) {
+  const pts = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  for (const p of pts.length ? pts : [e]) {
+    const uv = wallUV(p.clientX, p.clientY);
+    if (uv) scratchTo(uv.x, uv.y); else last = null;
+  }
+}
+document.getElementById('wipe').onclick = () => { clearMask(); maskTex.needsUpdate = true; };
+
+// test hooks: wall point (target units) → screen point, and how much is scratched
+window.__toScreen = (x, y) => {
+  const v = new THREE.Vector3(x, y, 0).applyMatrix4(anchors.find(a => a.visible)?.group.matrixWorld || new THREE.Matrix4()).project(camera);
+  const r = renderer.domElement.getBoundingClientRect();
+  return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+};
+window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] > 128; return s / (MW * MH); };
+
+document.getElementById('go').onclick = async () => {
+  document.getElementById('start').style.display = 'none';
+  try { await mindar.start(); }
+  catch (e) {   // e.g. autostart without a tap was refused: show the start screen with its button again
+    console.warn('camera start failed', e);
+    if (Q.has('go')) { location.replace(location.pathname); return; }   // fresh page, waits for a tap
+    document.getElementById('start').style.display = '';
+    return;
+  }
+  if (!Q.has('live')) syncCameraToTracking();
+  hint.style.opacity = 1;
+  const clock0 = performance.now();
+  renderer.setAnimationLoop(() => {
+    if (camFrame) Object.assign(camFrame.style, { top: mindar.video.style.top, left: mindar.video.style.left,
+                                                  width: mindar.video.style.width, height: mindar.video.style.height });
+    mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
+    const f = mat.uniforms.fade;
+    f.value += ((visible ? 1 : 0) - f.value) * 0.15;
+    renderer.render(scene, camera);
+    if (recording) compose();
+  });
+  recBtn.style.display = 'block';
+  document.getElementById('wipe').style.display = 'block';
+  window.__arStarted = true;
+};
+
+// ---------------- glue: show the exact camera frame the wall position was computed from ----------------
+let camFrame = null;
+function syncCameraToTracking() {
+  const ctrl = mindar.controller, vid = mindar.video;
+  const w = vid.videoWidth, h = vid.videoHeight;
+  const pending = document.createElement('canvas'); pending.width = w; pending.height = h;
+  camFrame = document.createElement('canvas'); camFrame.width = w; camFrame.height = h;
+  camFrame.style.position = 'absolute'; camFrame.style.zIndex = '-1';
+  vid.after(camFrame);
+  const pctx = pending.getContext('2d'), fctx = camFrame.getContext('2d');
+  fctx.drawImage(vid, 0, 0, w, h);
+  vid.style.opacity = '0';
+  const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
+  ctrl.inputLoader.loadInput = () => { pctx.drawImage(vid, 0, 0, w, h); return load(pending); };
+  const upd = ctrl.onUpdate; let queued = [];
+  ctrl.onUpdate = e => {
+    if (e.type === 'updateMatrix') { queued.push(e); return; }
+    if (e.type === 'processDone') {
+      fctx.drawImage(pending, 0, 0);
+      for (const q of queued) upd(q);
+      queued = [];
+    }
+    upd(e);
+  };
+}
+
+{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru';
+  // opened from the main page's "Ogrebi zid" button (?go): start the camera right away, no second tap
+  if (Q.has('go')) go.click(); }
+
+// ---------------- recording: camera + AR layer composited into one canvas ----------------
+const recBtn = document.getElementById('rec'), timer = document.getElementById('timer');
+const done = document.getElementById('done'), clip = document.getElementById('clip');
+const container = document.getElementById('ar');
+const out = document.createElement('canvas'), octx = out.getContext('2d');
+let recording = false, recorder = null, chunks = [], t0 = 0, tick = null, lastFile = null;
+const MAX_SECONDS = 60;
+
+function drawLike(el, src, s) {
+  const st = el.style, cw = container.clientWidth, ch = container.clientHeight;
+  const x = parseFloat(st.left) || 0, y = parseFloat(st.top) || 0;
+  const w = parseFloat(st.width) || cw, h = parseFloat(st.height) || ch;
+  octx.drawImage(src, x * s, y * s, w * s, h * s);
+}
+let S = 1;
+function compose() {
+  octx.fillStyle = '#000'; octx.fillRect(0, 0, out.width, out.height);
+  if (mindar.video) drawLike(mindar.video, camFrame || mindar.video, S);
+  drawLike(renderer.domElement, renderer.domElement, S);
+}
+window.__compose = () => { if (!recording && out.width !== 360) { out.width = 360; out.height = Math.round(360 * container.clientHeight / container.clientWidth); S = 360 / container.clientWidth; } compose(); return out; };
+
+function pickType() {
+  const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+function startRec() {
+  const cw = container.clientWidth, ch = container.clientHeight;
+  S = Math.min(2, 1080 / Math.min(cw, ch));
+  out.width = Math.round(cw * S / 2) * 2; out.height = Math.round(ch * S / 2) * 2;
+  compose();
+  const type = pickType();
+  recorder = new MediaRecorder(out.captureStream(30), { mimeType: type || undefined, videoBitsPerSecond: 8e6 });
+  chunks = [];
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = showClip;
+  recorder.start(500);
+  recording = true; recBtn.classList.add('on');
+  t0 = performance.now(); timer.style.display = 'block';
+  tick = setInterval(() => {
+    const s = Math.floor((performance.now() - t0) / 1000);
+    timer.textContent = `● ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (s >= MAX_SECONDS) stopRec();
+  }, 250);
+}
+function stopRec() {
+  if (!recording) return;
+  recording = false; recBtn.classList.remove('on');
+  clearInterval(tick); timer.style.display = 'none';
+  recorder.stop();
+}
+function showClip() {
+  const type = (recorder.mimeType || 'video/mp4').split(';')[0];
+  const blob = new Blob(chunks, { type });
+  const ext = type.includes('webm') ? 'webm' : 'mp4';
+  lastFile = new File([blob], `zivi-zid-greb-${Date.now()}.${ext}`, { type });
+  if (clip.src) URL.revokeObjectURL(clip.src);
+  clip.src = URL.createObjectURL(blob);
+  done.style.display = 'flex';
+  clip.play().catch(() => {});
+  window.__lastClip = { size: blob.size, type };
+}
+recBtn.onclick = () => recording ? stopRec() : startRec();
+document.getElementById('again').onclick = () => { clip.pause(); done.style.display = 'none'; };
+document.getElementById('save').onclick = async () => {
+  if (!lastFile) return;
+  if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
+    try { await navigator.share({ files: [lastFile] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = clip.src; a.download = lastFile.name; document.body.appendChild(a); a.click(); a.remove();
+};
+</script>
+</body>
+</html>

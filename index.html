@@ -21,6 +21,9 @@
   #start p { margin: 0; opacity: .8; max-width: 300px; line-height: 1.4; }
   #start button { font: 700 18px system-ui; padding: 17px 40px; border: 0; border-radius: 999px; background: #e8432e; color: #fff;
                   box-shadow: 0 6px 24px rgba(232,67,46,.45); }
+  #start .choices { display: flex; flex-direction: column; gap: 12px; align-items: stretch; width: min(280px, 80vw); }
+  #start .alt { font: 700 18px system-ui; padding: 15px 0; border: 2px solid #fff; border-radius: 999px; color: #fff;
+                text-decoration: none; background: rgba(0,0,0,.25); }
   #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
           font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
   /* record button */
@@ -60,7 +63,10 @@
   </div>
   <div id="startBottom">
     <p>Uperi kameru u zid gde je mural.</p>
-    <button id="go" disabled style="opacity:.5">Učitavam…</button>
+    <div class="choices">
+      <button id="go" disabled style="opacity:.5">Učitavam…</button>
+      <a id="greb" class="alt" href="greb/?go">Ogrebi zid</a>
+    </div>
   </div>
 </div>
 <div id="hint" style="opacity:0">Uperi kameru u zid…</div>
@@ -234,7 +240,7 @@ function syncCameraToTracking() {
   };
 }
 
-{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru'; }
+{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Gledaj mural'; }
 
 // ---------------- recording: camera + AR layer composited into one canvas ----------------
 const recBtn = document.getElementById('rec'), timer = document.getElementById('timer');
