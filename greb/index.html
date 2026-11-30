@@ -341,6 +341,7 @@ window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
+  askForSharperCamera();
   try { await mindar.start(); }
   catch (e) {   // e.g. autostart without a tap was refused: show the start screen with its button again
     console.warn('camera start failed', e);
@@ -364,6 +365,23 @@ document.getElementById('go').onclick = async () => {
   document.getElementById('wipe').style.display = 'block';
   window.__arStarted = true;
 };
+
+// ---------------- camera resolution ----------------
+// MindAR asks for the camera without a size, and iPhone Safari then gives only 640x480: the wall position is
+// estimated from a tiny picture and the mural shakes (seen on site 30 Nov). Ask for 1280x720 instead
+// (?res=480 / ?res=1080 to compare on site).
+function askForSharperCamera() {
+  const md = navigator.mediaDevices;
+  if (!md || md.__sharper) return;
+  const long = { 480: 640, 720: 1280, 1080: 1920 }[Q.get('res') || '720'] || 1280;
+  const short = Math.round(long * 9 / 16);
+  const gum = md.getUserMedia.bind(md);
+  md.getUserMedia = c => {
+    const v = (c && typeof c.video === 'object') ? c.video : {};
+    return gum({ ...c, video: { ...v, width: { ideal: long }, height: { ideal: short } } });
+  };
+  md.__sharper = true;
+}
 
 // ---------------- glue: show the exact camera frame the wall position was computed from ----------------
 let camFrame = null;
