@@ -9,48 +9,32 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
   #ar { position: fixed; inset: 0; }
-  /* ---------- start screen: wall photo full-bleed, mural big over it, title on top, choices at the bottom ---------- */
-  :root { --red: #e8432e; --ink: #0d0d0f; --paper: #f4f1ea; --mute: rgba(244,241,234,.7); }
-  #start { position: fixed; inset: 0; z-index: 10; color: var(--paper); background: var(--ink); overflow: hidden;
-           display: flex; flex-direction: column; align-items: center; box-sizing: border-box; text-align: center;
-           padding: calc(26px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom));
-           font-family: 'Inter', system-ui, sans-serif; }
-  /* the real wall (sharp night photo) with the mural painted onto it at its real spot */
-  #startBg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
-  /* vignette + film grain */
-  #start::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-      radial-gradient(130% 80% at 50% 48%, transparent 0%, transparent 50%, rgba(13,13,15,.7) 100%),
-      linear-gradient(180deg, rgba(13,13,15,.55) 0%, rgba(13,13,15,0) 22%, rgba(13,13,15,0) 70%, rgba(13,13,15,.92) 100%); }
-  .s-head { position: relative; z-index: 1; }
-  .s-eyebrow { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px;
-               font: 600 10.5px/1 'Inter', system-ui; letter-spacing: .22em; text-transform: uppercase; color: var(--mute); }
-  .s-eyebrow::before, .s-eyebrow::after { content: ""; width: 22px; height: 1px; background: currentColor; opacity: .6; }
-  #start h1 { margin: 0; font: 400 clamp(44px, 14.2vw, 80px)/.86 'Anton', Impact, sans-serif; text-transform: uppercase; white-space: nowrap;
-              letter-spacing: .01em; text-shadow: 0 4px 30px rgba(0,0,0,.5); }
-  #start h1 span { display: block; color: var(--red); }
-  /* the mural, as big as fits between title and buttons */
-  .s-art { flex: 1 1 auto; }
-  .s-bottom { position: relative; z-index: 1; width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 11px; }
-  .s-hint { display: inline-flex; align-self: center; align-items: center; gap: 8px; margin-bottom: 4px; padding: 7px 13px;
-            border-radius: 999px; font: 500 13px/1 'Inter', system-ui; color: var(--paper);
-            background: rgba(13,13,15,.55); border: 1px solid rgba(244,241,234,.14);
-            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  .s-hint i { width: 7px; height: 7px; border-radius: 50%; background: var(--red); animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .25; } }
-  .choice { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; box-sizing: border-box;
-            padding: 17px 20px; border-radius: 999px; font: 700 17px/1 'Inter', system-ui; letter-spacing: .01em;
-            text-decoration: none; cursor: pointer; color: var(--paper); -webkit-tap-highlight-color: transparent;
-            transition: transform .15s ease, opacity .2s ease; }
+  /* ---------- start screen: typographic poster (MURAL / BEFORE on red tape / KURAL, the mural between) ---------- */
+  :root { --red: #e8432e; --ink: #111113; --paper: #efe9de; }
+  #start { position: fixed; inset: 0; z-index: 10; background: var(--paper); color: var(--ink); overflow: hidden;
+           display: flex; flex-direction: column; box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif;
+           padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom)); }
+  #startBg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  #start > :not(canvas) { position: relative; z-index: 1; }
+  .p-meta { display: flex; justify-content: space-between; align-items: center; padding-bottom: 9px; border-bottom: 1.5px solid var(--ink);
+            font: 700 10.5px/1 'Inter', system-ui; letter-spacing: .18em; text-transform: uppercase; }
+  .p-meta .r { color: var(--red); }
+  .p-grow { flex: 1; }
+  .p-foot { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 10px; padding-top: 10px;
+            border-top: 1.5px solid var(--ink); margin-bottom: 14px; }
+  .p-cap { margin: 0; font: 600 13px/1.35 'Inter', system-ui; max-width: 230px; }
+  .p-cap b { color: var(--red); }
+  .p-no { font: 400 34px/.8 'Anton', Impact, sans-serif; letter-spacing: .02em; }
+  .p-btns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 9px; }
+  .choice { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 17px 10px; border-radius: 14px;
+            font: 800 15.5px/1 'Inter', system-ui; letter-spacing: .01em; text-decoration: none; cursor: pointer;
+            -webkit-tap-highlight-color: transparent; transition: transform .15s ease, opacity .2s ease; }
   .choice:active { transform: scale(.97); }
-  .choice svg { width: 20px; height: 20px; flex: none; }
-  .choice.pri { border: 0; background: var(--red); box-shadow: 0 10px 30px rgba(232,67,46,.45), inset 0 1px 0 rgba(255,255,255,.25); }
-  .choice.alt { border: 1.5px solid rgba(244,241,234,.75); background: rgba(13,13,15,.35);
-                backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  .choice[disabled] { opacity: .55; }
+  .choice svg { width: 19px; height: 19px; flex: none; }
+  .choice.pri { border: 0; background: var(--ink); color: var(--paper); }
+  .choice.alt { border: 1.5px solid var(--ink); color: var(--ink); background: transparent; }
+  .choice[disabled] { opacity: .45; }
   .choice[disabled] .t::after { content: "…"; }
-  @media (max-height: 700px) { #start h1 { font-size: 48px; } .choice { padding: 14px 18px; } .s-hint { display: none; } }
   #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
           font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
   /* record button */
@@ -83,20 +67,20 @@
 <body>
 <div id="ar"></div>
 <div id="start">
-  <header class="s-head">
-    <div class="s-eyebrow">Remed · The Only Truth · 2009</div>
-    <h1>Mural <span>before Kural</span></h1>
-  </header>
-  <canvas id="startBg" aria-label="Zid sa muralom"></canvas>
-  <div class="s-art"></div>
-  <div class="s-bottom">
-    <div class="s-hint"><i></i>Uperi kameru u zid gde je mural</div>
+  <canvas id="startBg" aria-label="Mural before Kural"></canvas>
+  <div class="p-meta"><span>Remed · The Only Truth</span><span class="r">AR</span><span>Novi Sad</span></div>
+  <div class="p-grow"></div>
+  <div class="p-foot">
+    <p class="p-cap">Ovaj mural je prekrečen. <b>Uperi kameru u zid</b> i vrati ga na mesto.</p>
+    <div class="p-no">2009</div>
+  </div>
+  <div class="p-btns">
     <button id="go" class="choice pri" disabled>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
       <span class="t">Gledaj mural</span>
     </button>
     <a id="greb" class="choice alt" href="greb/?go">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c3-1 4-4 7-5s5 1 9-4"/><path d="M4 14c2-1 3-3 5-3.5S12 11 15 8"/><path d="M5 8.5c1-.5 2-1.5 3-1.7"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 20c3-1 4-4 7-5s5 1 9-4"/><path d="M4 14c2-1 3-3 5-3.5S12 11 15 8"/><path d="M5 8.5c1-.5 2-1.5 3-1.7"/></svg>
       <span class="t">Ogrebi zid</span>
     </a>
   </div>
@@ -115,81 +99,91 @@
 
 
 <script>
-// start screen: the wall (night photo warped into the day photo's frame, 2x = 1152 x 1930) fills the width,
-// and the animated mural is painted onto it exactly where the AR shows it: keyed, wall texture blended through
-// the paint (soft-light) so it reads as paint on that wall, with a short paint-in reveal.
+// start screen poster: MURAL / KURAL in huge type, the animated mural between them (flat print colours, paper
+// cut-out edge), BEFORE on a strip of red tape across it, paper grain on top. Words slide in on open.
 (() => {
   const cv = document.getElementById('startBg'), g = cv.getContext('2d'), start = document.getElementById('start');
-  const bg = new Image(); bg.src = 'start_bg.jpg';
   const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
-  const IW = 1152, IH = 1930, K = 2, CROP_Y = 140;              // image = wall_full.jpg frame at 2x
-  const SKY = 'rgb(43,49,53)', GROUND = 'rgb(30,26,22)';
-  let P = { centerX: 283, bottomY: 604, size: 496 };
-  fetch('placement.json').then(r => r.json()).then(p => P = p).catch(() => {});
-  const cell = document.createElement('canvas'); cell.width = cell.height = 512;
-  const cg = cell.getContext('2d', { willReadFrequently: true });
-  const paint = document.createElement('canvas'); paint.width = paint.height = 512;
-  const pg = paint.getContext('2d');
-  let W = 0, H = 0, dpr = 1, s = 1, ox = 0, oy = 0;
-  function layout() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    W = cv.clientWidth; H = cv.clientHeight;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    s = Math.max(W / IW, (H * 0.86) / IH);                        // fill the width; on short screens zoom a little
-    ox = (W - IW * s) / 2;
-    oy = Math.min(H * 0.04, H - IH * s * 0.93);                   // keep sky at the top for the title
+  const PAPER = '#efe9de', INK = '#111113', RED = '#e8432e';
+  const PAL = [[17, 17, 19], [226, 62, 44], [226, 216, 200], [246, 244, 238]];   // the mural's flat colours
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 512; return c; };
+  const cell = mk(), cg = cell.getContext('2d', { willReadFrequently: true });
+  const tint = mk(), tg = tint.getContext('2d'), halo = mk(), hg = halo.getContext('2d');
+  const grain = document.createElement('canvas'); grain.width = grain.height = 256; {
+    const gg = grain.getContext('2d'), id = gg.createImageData(256, 256);
+    for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 20; }
+    gg.putImageData(id, 0, 0);
   }
-  addEventListener('resize', layout);
-  const t0 = performance.now();
+  let W = 0, H = 0, dpr = 1, grainPat = null;
+  function layout() { dpr = Math.min(devicePixelRatio || 1, 2.5); W = cv.clientWidth; H = cv.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  function keyFrame(f) {
+    const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
+    if (!(img.complete && img.naturalWidth)) return false;
+    cg.clearRect(0, 0, 512, 512); cg.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+    const im = cg.getImageData(0, 0, 512, 512), d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.hypot(d[i] - 53, d[i + 1] - 53, d[i + 2] - 53) / 255 < .09) { d[i + 3] = 0; continue; }
+      let best = 0, bd = 1e9;
+      for (let p = 0; p < 4; p++) { const c = PAL[p], dd = (d[i] - c[0]) ** 2 + (d[i + 1] - c[1]) ** 2 + (d[i + 2] - c[2]) ** 2; if (dd < bd) { bd = dd; best = p; } }
+      d[i] = PAL[best][0]; d[i + 1] = PAL[best][1]; d[i + 2] = PAL[best][2]; d[i + 3] = 255;
+    }
+    cg.putImageData(im, 0, 0); return true;
+  }
+  function makeHalo(r) {
+    tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, 512, 512); tg.drawImage(cell, 0, 0);
+    tg.globalCompositeOperation = 'source-in'; tg.fillStyle = PAPER; tg.fillRect(0, 0, 512, 512);
+    hg.clearRect(0, 0, 512, 512);
+    for (let a = 0; a < 16; a++) hg.drawImage(tint, Math.cos(a / 16 * 6.283) * r, Math.sin(a / 16 * 6.283) * r);
+    hg.drawImage(tint, 0, 0);
+  }
+  const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+  function word(text, y, size, cut, t) {
+    g.save(); g.beginPath(); g.rect(0, y - size * .9, W, size * .92); g.clip();
+    const off = (1 - ease(t)) * size * .9;
+    g.font = `400 ${size}px Anton`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    if (cut) { g.lineWidth = 7; g.strokeStyle = PAPER; g.lineJoin = 'round'; g.strokeText(text, W / 2, y + off); }
+    g.fillStyle = INK; g.fillText(text, W / 2, y + off); g.restore();
+  }
+  const fit = t => { g.font = '400 200px Anton'; return 200 * (W - 30) / g.measureText(t).width; };
+  let t0 = null;
   (function draw() {
     if (start.style.display === 'none') return;
     if (!W || cv.clientWidth !== W || cv.clientHeight !== H) layout();
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, SKY); sky.addColorStop(.55, SKY); sky.addColorStop(.56, GROUND); sky.addColorStop(1, GROUND);
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    if (bg.complete && bg.naturalWidth) {
-      g.drawImage(bg, ox, oy, IW * s, IH * s);
-      // soft seams where the photo ends
-      const ft = g.createLinearGradient(0, oy, 0, oy + 60); ft.addColorStop(0, SKY); ft.addColorStop(1, 'rgba(43,49,53,0)');
-      g.fillStyle = ft; g.fillRect(0, oy, W, 60);
-      const fb = g.createLinearGradient(0, oy + IH * s - 80, 0, oy + IH * s); fb.addColorStop(0, 'rgba(30,26,22,0)'); fb.addColorStop(1, GROUND);
-      g.fillStyle = fb; g.fillRect(0, oy + IH * s - 80, W, 80);
-    }
+    if (t0 === null) { if (!document.fonts || document.fonts.check('40px Anton')) t0 = performance.now(); else { requestAnimationFrame(draw); return; } }
     const now = performance.now() - t0;
-    let f = Math.floor(now / 20) % 121;
-    const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
-    if (img.complete && img.naturalWidth && bg.complete && bg.naturalWidth) {
-      // 1) key the grey out of this frame
-      cg.clearRect(0, 0, 512, 512);
-      cg.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
-      const im = cg.getImageData(0, 0, 512, 512), d = im.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const t = Math.min(1, Math.max(0, (Math.hypot(d[i] - 53, d[i + 1] - 53, d[i + 2] - 53) / 255 - 0.05) / 0.06));
-        d[i + 3] = 255 * t * t * (3 - 2 * t);
-      }
-      cg.putImageData(im, 0, 0);
-      // 2) mural box on the wall (image px)
-      const bx = (P.centerX - P.size / 2) * K, by = (CROP_Y + P.bottomY - P.size) * K, bs = P.size * K;
-      // 3) paint = mural with the wall's texture blended through it, then cut back to the mural's shape
-      pg.globalCompositeOperation = 'source-over'; pg.globalAlpha = 1; pg.clearRect(0, 0, 512, 512);
-      pg.drawImage(cell, 0, 0);
-      pg.globalCompositeOperation = 'soft-light'; pg.globalAlpha = .7;
-      pg.drawImage(bg, bx, by, bs, bs, 0, 0, 512, 512);
-      pg.globalCompositeOperation = 'destination-in'; pg.globalAlpha = 1;
-      pg.drawImage(cell, 0, 0);
-      // 4) paint-in reveal from the ground up during the first 1.4 s
-      const reveal = Math.min(1, now / 1400), e = 1 - Math.pow(1 - reveal, 3);
-      if (e < 1) {
-        pg.globalCompositeOperation = 'destination-in';
-        const m = pg.createLinearGradient(0, 512, 0, 0);
-        m.addColorStop(Math.max(0, e - .12), 'rgba(0,0,0,1)'); m.addColorStop(Math.min(1, e + .001), 'rgba(0,0,0,0)');
-        pg.fillStyle = m; pg.fillRect(0, 0, 512, 512);
-      }
-      pg.globalCompositeOperation = 'source-over';
-      g.globalAlpha = .96;
-      g.drawImage(paint, ox + bx * s, oy + by * s, bs * s, bs * s);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+    const s1 = fit('MURAL'), s2 = fit('BEFORE'), s3 = fit('KURAL');
+    const freeTop = 50, freeBot = H - 178;
+    const y1 = freeTop + 8 + s1 * .9, y3 = freeBot - 6;
+    const y2 = (y1 + (y3 - s3 * .9)) / 2 + s2 * .45;
+    word('MURAL', y1, s1, false, now / 700);
+    if (keyFrame(Math.floor(now / 20) % 121)) {
+      const figTop = y1 - s1 * .22, figBot = y3 - s3 * .62;
+      const fig = Math.min(W * 1.25, (figBot - figTop) / .93);
+      const fy = (figTop + figBot) / 2 - fig * .5 + (1 - ease((now - 350) / 900)) * 40;
+      makeHalo(9);
+      g.globalAlpha = ease((now - 350) / 600);
+      g.drawImage(halo, (W - fig) / 2, fy, fig, fig); g.drawImage(cell, (W - fig) / 2, fy, fig, fig);
       g.globalAlpha = 1;
     }
+    // BEFORE on a strip of red tape
+    const bA = ease((now - 500) / 500);
+    if (bA > 0) {
+      g.save(); g.globalAlpha = bA; g.translate(W / 2, y2 - s2 * .38); g.rotate(-.05);
+      const th = s2 * .5, tw = W * 1.15;
+      g.fillStyle = RED; g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
+      g.beginPath(); g.moveTo(-tw / 2, -th / 2);
+      for (let i = 0; i <= 12; i++) g.lineTo(-tw / 2 + tw * i / 12, -th / 2 + (i % 2 ? 2 : -2));
+      g.lineTo(tw / 2, th / 2); for (let i = 12; i >= 0; i--) g.lineTo(-tw / 2 + tw * i / 12, th / 2 + (i % 2 ? -2 : 2));
+      g.closePath(); g.fill(); g.shadowColor = 'transparent';
+      g.font = `400 ${th * .78}px Anton`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = PAPER;
+      g.fillText('B E F O R E', 0, th * .04); g.restore();
+    }
+    word('KURAL', y3, s3, true, (now - 240) / 700);
+    if (!grainPat) grainPat = g.createPattern(grain, 'repeat');
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = grainPat; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
     requestAnimationFrame(draw);
   })();
 })();
