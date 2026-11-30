@@ -238,8 +238,8 @@ for (const t of atlas) {
   t.flipY = false;                        // row 0 of the grid = top of the image
 }
 // flow lock (flowlock.js): mural follows the wall's own frame-to-frame motion, MindAR only steers it slowly.
-// ?noflow = MindAR pose only (old behaviour), ?pull=0.08 = how fast it steers toward MindAR
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.08) });
+// ?noflow = MindAR pose only (old behaviour), ?pull=0.2 = how fast MindAR's averaged guess steers it
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2) });
 lock.uniform.value = new THREE.Matrix3();
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
@@ -365,11 +365,10 @@ function rawQuad() {
   const P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, M);
   return CORNERS.map(([x, y]) => { const v = new THREE.Vector3(x * gw, y * gh, 0).applyMatrix4(P); return [v.x, v.y]; });
 }
-let lastAnchor = null;
 function feedFlowLock(frameCanvas) {
-  const raw = rawQuad(), act = anchors.findIndex(a => a.group.visible);
+  const raw = rawQuad();
   if (!flowOn) { window.__muralQuad = window.__rawQuad = raw; return; }
-  if (act !== lastAnchor) { lock.reset(); lastAnchor = act; }
+  // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);

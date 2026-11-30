@@ -269,8 +269,8 @@ for (const t of [atlasA, atlasB]) {
 wallTex.colorSpace = THREE.NoColorSpace;
 
 // flow lock (../flowlock.js): the wall follows its own frame-to-frame motion, MindAR only steers it slowly.
-// ?noflow = MindAR pose only, ?pull=0.08 = how fast it steers toward MindAR
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.08) });
+// ?noflow = MindAR pose only, ?pull=0.2 = how fast MindAR's averaged guess steers it
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2) });
 lock.uniform.value = new THREE.Matrix3();
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
@@ -460,10 +460,9 @@ function rawQuad() {
   const P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().multiplyMatrices(anchors[i].group.matrix, m.matrix));
   return [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]].map(([x, y]) => { const v = new THREE.Vector3(x * sW, y * sH, 0).applyMatrix4(P); return [v.x, v.y]; });
 }
-let lastAnchor = null;
 function feedFlowLock(frameCanvas) {
-  const raw = rawQuad(), act = anchors.findIndex(a => a.group.visible);
-  if (act !== lastAnchor) { lock.reset(); lastAnchor = act; }
+  const raw = rawQuad();
+  // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);

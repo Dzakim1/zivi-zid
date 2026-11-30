@@ -16,7 +16,8 @@ while True:
     t = i / fps; i += 1
     if t < t0 or t > t1: continue
     h, w = f.shape[:2]
-    f = f[int(h * 0.30):int(h * 0.88)]
+    c0, c1 = map(float, __import__("os").environ.get("CROP", "0.30,0.88").split(","))
+    f = f[int(h * c0):int(h * c1)]
     s = 540 / f.shape[1]; f = cv2.resize(f, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
     if prev is not None and cv2.absdiff(f, prev).mean() < 0.6: continue   # same rendered frame
     frames.append((t, f)); prev = f

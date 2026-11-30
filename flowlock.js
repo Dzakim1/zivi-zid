@@ -51,8 +51,10 @@ function solve4(src, dst) {
 }
 
 export class FlowLock {
-  constructor({ pull = 0.08, snap = 0.25 } = {}) {
-    this.pull = pull;                 // how much of the gap to MindAR's guess is closed per frame
+  constructor({ pull = 0.2, snap = 0.25 } = {}) {
+    // how much of the gap to MindAR's guess is closed per frame. Right after the wall is found this starts at
+    // 1/2, 1/3, 1/4 ... (= a plain average of MindAR's guesses so far), and settles at `pull`.
+    this.pull = pull; this.k = 0; this.disagree = 0; this.lost = 0;
     this.snap = snap;                 // jump straight to MindAR if we are off by more than this (x mural size)
     this.uniform = { value: null };   // set by the caller to a THREE.Matrix3; we fill it
     this.C = I3();
@@ -60,10 +62,11 @@ export class FlowLock {
     this.gh = 0; this.prev = null; this.cur = null;
     this.small = document.createElement('canvas');
     this.sg = this.small.getContext('2d', { willReadFrequently: true });
+    this.keep = null;
     this.stats = { pts: 0, inliers: 0, flowOk: false, frames: 0, snaps: 0 };
   }
 
-  reset() { this.est = null; this.C = I3(); this.quad = null; this._push(); }
+  reset() { this.k = 0; this.est = null; this.C = I3(); this.quad = null; this._push(); }
 
   _alloc(w, h) {
     const J = window.jsfeat, T = J.U8_t | J.C1_t;
@@ -82,7 +85,9 @@ export class FlowLock {
 
   // box = { left, top, width, height } of the video on screen (css px), cw/ch = renderer size (css px)
   frame(src, raw, box, cw, ch) {
-    const J = window.jsfeat;
+    const J = window.jsfeat, tA = performance.now(), tm = this.stats.ms || (this.stats.ms = {});
+    const mark = k => { const t = performance.now(); tm[k] = +((tm[k] || 0) * 0.9 + (t - (this._t || tA)) * 0.1).toFixed(2); this._t = t; };
+    this._t = tA;
     const sw = src.width, sh = src.height;
     const gw = GW, gh = Math.round(GW * sh / sw);
     if (!this.prev || this.small.width !== gw || this.small.height !== gh) this._alloc(gw, gh);
@@ -97,6 +102,7 @@ export class FlowLock {
     [this.prev, this.cur] = [this.cur, this.prev];
     J.imgproc.grayscale(px, gw, gh, this.cur.data[0], J.COLOR_RGBA2GRAY);
     this.cur.build(this.cur.data[0], true);
+    mark('grey');
 
     // wall motion since the previous frame (grey px), only once we have points from it
     let Hn = null; this.stats.flowOk = false;
@@ -110,6 +116,8 @@ export class FlowLock {
       }
       if (from.length >= 12 && J.motion_estimator.ransac(this.params, this.kernel, from, to, from.length, this.model, this.mask, 500)) {
         let inl = 0; for (let i = 0; i < from.length; i++) inl += this.mask.data[i];
+        // keep the points that moved with the wall, to follow them again next frame (saves a new search)
+        this.keep = []; for (let i = 0; i < from.length; i++) if (this.mask.data[i]) this.keep.push(to[i]);
         this.stats.inliers = inl;
         if (!(inl >= Math.max(10, from.length * 0.4))) { why.fewInl = (why.fewInl || 0) + 1; why.lastFrom = from.length; }
         if (inl >= Math.max(10, from.length * 0.4)) {
@@ -119,21 +127,61 @@ export class FlowLock {
       }
     }
 
+    mark('flow');
     // where the mural should be drawn
-    if (!raw) { this.est = null; }
-    else if (!this.est || !Hn) { this.est = raw.map(p => p.slice()); }
+    if (!raw) {          // MindAR lost the wall for a moment: keep following it with the flow for up to ~half a second
+      if (this.est && Hn && ++this.lost < 15) this.est = this.est.map(([x, y]) => apply(Hn, x, y));
+      else { this.est = null; this.k = 0; }
+    }
+    else if (!this.est) { this.est = raw.map(p => p.slice()); this.k = 0; }
     else {
-      const moved = this.est.map(([x, y]) => apply(Hn, x, y));
+      this.lost = 0;
       const size = Math.hypot(raw[2][0] - raw[0][0], raw[2][1] - raw[0][1]);
+      // flow failed this once (blur, someone walking past): assume the wall stayed put rather than jump
+      let moved = Hn ? this.est.map(([x, y]) => apply(Hn, x, y)) : this.est;
+      // a broken flow estimate (bad point matches) can throw the quad far away or fold it: ignore it
+      const area = q => { let A = 0; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; A += p[0] * r[1] - r[0] * p[1]; } return A / 2; };
+      if (Hn) {
+        const step = Math.max(...moved.map((p, i) => Math.hypot(p[0] - this.est[i][0], p[1] - this.est[i][1])));
+        const ar = area(moved) / area(this.est);
+        if (!(step < 0.2 * size && ar > 0.85 && ar < 1.18)) { moved = this.est; this.stats.rejected = (this.stats.rejected || 0) + 1; }
+      }
       const off = moved.reduce((s, p, i) => s + Math.hypot(p[0] - raw[i][0], p[1] - raw[i][1]), 0) / 4;
-      if (!(off < this.snap * size)) { this.est = raw.map(p => p.slice()); this.stats.snaps++; }
-      else this.est = moved.map(([x, y], i) => [x + (raw[i][0] - x) * this.pull, y + (raw[i][1] - y) * this.pull]);
+      // far from MindAR: one wild MindAR guess must not make the mural jump, so only give in when it
+      // insists for several frames in a row; until then just follow the wall
+      if (!(off < this.snap * size)) {
+        if (++this.disagree >= 4) { this.est = raw.map(p => p.slice()); this.stats.snaps++; this.k = 0; this.disagree = 0; }
+        else this.est = moved;
+      }
+      else {
+        this.disagree = 0;
+        // gap to MindAR, per corner. MindAR's own noise is averaged here first (res), and only that smooth
+        // average nudges the mural, so the corrections are tiny steady steps instead of random jolts.
+        const gap = moved.map(([x, y], i) => [raw[i][0] - x, raw[i][1] - y]);
+        if (++this.k < 12) {        // just found: average MindAR's first guesses quickly
+          const a = 1 / (this.k + 1);
+          this.est = moved.map(([x, y], i) => [x + gap[i][0] * a, y + gap[i][1] * a]);
+          this.res = gap.map(() => [0, 0]);
+        } else {
+          this.res = this.res.map((r, i) => [r[0] + (gap[i][0] - r[0]) * this.pull, r[1] + (gap[i][1] - r[1]) * this.pull]);
+          this.est = moved.map(([x, y], i) => [x + this.res[i][0] * 0.1, y + this.res[i][1] * 0.1]);
+          this.res = this.res.map(r => [r[0] * 0.9, r[1] * 0.9]);   // that part of the gap is now closed
+        }
+      }
     }
     this.C = (raw && this.est && solve4(raw, this.est)) || I3();
     this.quad = this.est;
     this._push();
 
-    // pick points for the next step: strongest corners on and around the wall
+    // next step: reuse the good points while there are plenty, otherwise search new corners on and around the wall
+    const keep = this.stats.flowOk && this.keep && this.keep.length >= 90 && (this.stats.frames % 10) ? this.keep : null;
+    this.keep = null;
+    if (keep) {
+      const n = Math.min(MAX_PTS, keep.length);
+      for (let i = 0; i < n; i++) { this.prevXY[i * 2] = keep[i].x; this.prevXY[i * 2 + 1] = keep[i].y; }
+      this.n = n; this.stats.pts = n; this.hasPrev = true; this.stats.frames++; mark('detect');
+      return;
+    }
     const roi = raw ? (() => {
       const g = raw.map(([x, y]) => apply(Ni, x, y));
       const xs = g.map(p => p[0]), ys = g.map(p => p[1]);
@@ -154,6 +202,7 @@ export class FlowLock {
       const have = cell.get(k) || 0; if (have >= MAX_PTS / 24) continue; cell.set(k, have + 1);
       this.prevXY[n * 2] = c.x; this.prevXY[n * 2 + 1] = c.y; n++;
     }
+    mark('detect');
     this.n = n; this.stats.pts = n; this.hasPrev = true; this.stats.frames++;
   }
 
