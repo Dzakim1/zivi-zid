@@ -142,9 +142,11 @@
   })();
 })();
 </script>
+<script src="../lib/jsfeat-min.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
+import { FlowLock } from '../flowlock.js';
 
 // ---- wall geometry: target.jpg is 576 x 560 px; 1 target unit = full target width, origin = center, y up ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -266,15 +268,22 @@ for (const t of [atlasA, atlasB]) {
 }
 wallTex.colorSpace = THREE.NoColorSpace;
 
+// flow lock (../flowlock.js): the wall follows its own frame-to-frame motion, MindAR only steers it slowly.
+// ?noflow = MindAR pose only, ?pull=0.08 = how fast it steers toward MindAR
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.08) });
+lock.uniform.value = new THREE.Matrix3();
+const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
+  transparent: true, depthWrite: false, depthTest: false,
   uniforms: {
     mask: { value: maskTex }, wallMask: { value: wallMaskTex }, atlasA: { value: atlasA }, atlasB: { value: atlasB }, wall: { value: wallTex },
     frame: { value: 0 }, fade: { value: 0 }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) },
     surf: { value: new THREE.Vector4(sX0, sY0, sW, sH) }, mural: { value: new THREE.Vector3(mX0, mY0, mSize) },
-    th: { value: TH }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) },
+    th: { value: TH }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) }, corr: lock.uniform,
   },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+  vertexShader: `uniform mat3 corr; varying vec2 vUv;
+    void main(){ vUv = uv; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      vec3 q = corr * vec3(p.xy, p.w); gl_Position = vec4(q.xy, 0.0, q.z); }`,
   fragmentShader: `
     uniform sampler2D mask, wallMask, atlasA, atlasB, wall; uniform float frame, fade, th; uniform vec3 key, mural;
     uniform vec4 surf; uniform vec2 texel; varying vec2 vUv;
@@ -339,6 +348,7 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function wallUV(clientX, clientY) {
   const r = renderer.domElement.getBoundingClientRect();     // MindAR sizes the canvas bigger than the screen
   ndc.set((clientX - r.left) / r.width * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  if (flowOn) ndc.set(...lock.unwarp(ndc.x, ndc.y));       // finger on the drawn wall -> MindAR's wall
   ray.setFromCamera(ndc, camera);
   for (let i = 0; i < anchors.length; i++) {
     if (!anchors[i].visible) continue;
@@ -437,10 +447,28 @@ function syncCameraToTracking() {
       fctx.drawImage(pending, 0, 0);
       for (const q of queued) upd(q);
       queued = [];
+      if (flowOn) feedFlowLock(pending);
     }
     upd(e);
   };
 }
+
+// wall surface corners as MindAR places them (NDC), for the active marker
+function rawQuad() {
+  const i = anchors.findIndex(a => a.group.visible); if (i < 0) return null;
+  const m = surfaces[i]; m.updateMatrix();
+  const P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().multiplyMatrices(anchors[i].group.matrix, m.matrix));
+  return [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]].map(([x, y]) => { const v = new THREE.Vector3(x * sW, y * sH, 0).applyMatrix4(P); return [v.x, v.y]; });
+}
+let lastAnchor = null;
+function feedFlowLock(frameCanvas) {
+  const raw = rawQuad(), act = anchors.findIndex(a => a.group.visible);
+  if (act !== lastAnchor) { lock.reset(); lastAnchor = act; }
+  const st = mindar.video.style;
+  lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
+             width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
+}
+window.__lock = lock;
 
 { const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru';
   // opened from the main page's "Ogrebi zid" button (?go): start the camera right away, no second tap

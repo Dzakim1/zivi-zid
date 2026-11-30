@@ -1,0 +1,166 @@
+// Flow lock: keeps the mural glued to the wall.
+//
+// MindAR finds the wall again in every camera frame. Each guess is a little off, in a different direction
+// each time, so a mural drawn exactly at MindAR's guess trembles (seen on site 30 Nov: ±20-40 px at night).
+// Here we also follow ~150 small details of the wall from one camera frame to the next (optical flow). That
+// frame-to-frame motion is very precise, so the mural moves exactly as much as the wall did. MindAR's guess
+// is only used to slowly pull the mural back to the right spot (a few % per frame), which averages its noise
+// away instead of showing it.
+//
+// Works in the renderer's NDC (-1..1). Needs window.jsfeat (lib/jsfeat-min.js).
+//   const lock = new FlowLock();
+//   lock.frame(canvasWithTheAnalysedFrame, rawQuadNDC | null, videoBox)   // once per analysed frame
+//   lock.uniform -> { value: THREE.Matrix3-like } : correction to apply after projection (see vertex shader)
+//   lock.quad    -> the 4 corners where the mural is drawn now (NDC)
+//   lock.unwarp(x, y) -> NDC point on the drawn mural back to MindAR's raw frame (for raycasting touches)
+
+const GW = 360;                                   // width of the small grey copy we track on
+const MAX_PTS = 160;
+
+const I3 = () => [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const mul = (a, b) => {
+  const r = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return r;
+};
+const inv = m => {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return null;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det,
+          B / det, (a * i - c * g) / det, -(a * f - c * d) / det,
+          C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+};
+const apply = (m, x, y) => { const w = m[6] * x + m[7] * y + m[8]; return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w]; };
+// exact homography from 4 point pairs (src -> dst)
+function solve4(src, dst) {
+  const A = [], b = [];
+  for (let k = 0; k < 4; k++) {
+    const [x, y] = src[k], [u, v] = dst[k];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  for (let c = 0; c < 8; c++) {                      // Gaussian elimination with pivoting
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-12) return null;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  const h = b.map((v, i) => v / A[i][i]);
+  return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+}
+
+export class FlowLock {
+  constructor({ pull = 0.08, snap = 0.25 } = {}) {
+    this.pull = pull;                 // how much of the gap to MindAR's guess is closed per frame
+    this.snap = snap;                 // jump straight to MindAR if we are off by more than this (x mural size)
+    this.uniform = { value: null };   // set by the caller to a THREE.Matrix3; we fill it
+    this.C = I3();
+    this.est = null; this.quad = null;
+    this.gh = 0; this.prev = null; this.cur = null;
+    this.small = document.createElement('canvas');
+    this.sg = this.small.getContext('2d', { willReadFrequently: true });
+    this.stats = { pts: 0, inliers: 0, flowOk: false, frames: 0, snaps: 0 };
+  }
+
+  reset() { this.est = null; this.C = I3(); this.quad = null; this._push(); }
+
+  _alloc(w, h) {
+    const J = window.jsfeat, T = J.U8_t | J.C1_t;
+    this.small.width = w; this.small.height = h; this.gh = h;
+    const mk = () => { const p = new J.pyramid_t(3); p.allocate(w, h, T); return p; };
+    this.prev = mk(); this.cur = mk();
+    this.prevXY = new Float32Array(MAX_PTS * 2); this.curXY = new Float32Array(MAX_PTS * 2);
+    this.status = new Uint8Array(MAX_PTS);
+    this.corners = []; for (let i = 0; i < w * h; i++) this.corners.push(new J.keypoint_t(0, 0, 0, 0));
+    this.kernel = new J.motion_model.homography2d();
+    this.params = new J.ransac_params_t(4, 1.5, 0.5, 0.99);
+    this.model = new J.matrix_t(3, 3, J.F32_t | J.C1_t);
+    this.mask = new J.matrix_t(MAX_PTS, 1, J.U8_t | J.C1_t);
+    this.hasPrev = false;
+  }
+
+  // box = { left, top, width, height } of the video on screen (css px), cw/ch = renderer size (css px)
+  frame(src, raw, box, cw, ch) {
+    const J = window.jsfeat;
+    const sw = src.width, sh = src.height;
+    const gw = GW, gh = Math.round(GW * sh / sw);
+    if (!this.prev || this.small.width !== gw || this.small.height !== gh) this._alloc(gw, gh);
+    // grey pixels -> NDC of the renderer
+    const N = [2 * box.width / (gw * cw), 0, 2 * box.left / cw - 1,
+               0, -2 * box.height / (gh * ch), 1 - 2 * box.top / ch, 0, 0, 1];
+    const Ni = inv(N);
+
+    // grey copy of this frame + its pyramid
+    this.sg.drawImage(src, 0, 0, gw, gh);
+    const px = this.sg.getImageData(0, 0, gw, gh).data;
+    [this.prev, this.cur] = [this.cur, this.prev];
+    J.imgproc.grayscale(px, gw, gh, this.cur.data[0], J.COLOR_RGBA2GRAY);
+    this.cur.build(this.cur.data[0], true);
+
+    // wall motion since the previous frame (grey px), only once we have points from it
+    let Hn = null; this.stats.flowOk = false;
+    const why = this.stats.why || (this.stats.why = {});
+    if (!(this.hasPrev && this.n >= 12)) why.noPts = (why.noPts || 0) + 1;
+    if (this.hasPrev && this.n >= 12) {
+      J.optical_flow_lk.track(this.prev, this.cur, this.prevXY, this.curXY, this.n, 17, 25, this.status, 0.01, 0.0008);
+      const from = [], to = [];
+      for (let i = 0; i < this.n; i++) if (this.status[i]) {
+        from.push({ x: this.prevXY[i * 2], y: this.prevXY[i * 2 + 1] }); to.push({ x: this.curXY[i * 2], y: this.curXY[i * 2 + 1] });
+      }
+      if (from.length >= 12 && J.motion_estimator.ransac(this.params, this.kernel, from, to, from.length, this.model, this.mask, 500)) {
+        let inl = 0; for (let i = 0; i < from.length; i++) inl += this.mask.data[i];
+        this.stats.inliers = inl;
+        if (!(inl >= Math.max(10, from.length * 0.4))) { why.fewInl = (why.fewInl || 0) + 1; why.lastFrom = from.length; }
+        if (inl >= Math.max(10, from.length * 0.4)) {
+          const m = this.model.data, H = [m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]];
+          Hn = mul(N, mul(H, Ni)); this.stats.flowOk = true; this.stats.ok = (this.stats.ok || 0) + 1;
+        }
+      }
+    }
+
+    // where the mural should be drawn
+    if (!raw) { this.est = null; }
+    else if (!this.est || !Hn) { this.est = raw.map(p => p.slice()); }
+    else {
+      const moved = this.est.map(([x, y]) => apply(Hn, x, y));
+      const size = Math.hypot(raw[2][0] - raw[0][0], raw[2][1] - raw[0][1]);
+      const off = moved.reduce((s, p, i) => s + Math.hypot(p[0] - raw[i][0], p[1] - raw[i][1]), 0) / 4;
+      if (!(off < this.snap * size)) { this.est = raw.map(p => p.slice()); this.stats.snaps++; }
+      else this.est = moved.map(([x, y], i) => [x + (raw[i][0] - x) * this.pull, y + (raw[i][1] - y) * this.pull]);
+    }
+    this.C = (raw && this.est && solve4(raw, this.est)) || I3();
+    this.quad = this.est;
+    this._push();
+
+    // pick points for the next step: strongest corners on and around the wall
+    const roi = raw ? (() => {
+      const g = raw.map(([x, y]) => apply(Ni, x, y));
+      const xs = g.map(p => p[0]), ys = g.map(p => p[1]);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const rx = (Math.max(...xs) - Math.min(...xs)) * 0.9, ry = (Math.max(...ys) - Math.min(...ys)) * 0.9;
+      return [cx - rx, cy - ry, cx + rx, cy + ry];
+    })() : [0, 0, gw, gh];
+    J.yape06.laplacian_threshold = 12; J.yape06.min_eigen_value_threshold = 12;
+    const cnt = J.yape06.detect(this.cur.data[0], this.corners, 8);
+    const pick = [];
+    for (let i = 0; i < cnt; i++) { const c = this.corners[i]; if (c.x >= roi[0] && c.x <= roi[2] && c.y >= roi[1] && c.y <= roi[3]) pick.push(c); }
+    pick.sort((a, b) => b.score - a.score);
+    // spread them out: at most a few per cell of a 6x6 grid, so one bright window can't take all the points
+    const cell = new Map(); let n = 0;
+    for (const c of pick) {
+      if (n >= MAX_PTS) break;
+      const k = Math.floor((c.x - roi[0]) / (roi[2] - roi[0] + 1) * 6) * 7 + Math.floor((c.y - roi[1]) / (roi[3] - roi[1] + 1) * 6);
+      const have = cell.get(k) || 0; if (have >= MAX_PTS / 24) continue; cell.set(k, have + 1);
+      this.prevXY[n * 2] = c.x; this.prevXY[n * 2 + 1] = c.y; n++;
+    }
+    this.n = n; this.stats.pts = n; this.hasPrev = true; this.stats.frames++;
+  }
+
+  _push() {
+    const u = this.uniform.value; if (!u) return;
+    const c = this.C; u.set(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
+  }
+
+  unwarp(x, y) { const ci = inv(this.C); return ci ? apply(ci, x, y) : [x, y]; }
+}

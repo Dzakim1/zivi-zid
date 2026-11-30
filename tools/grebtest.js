@@ -1,0 +1,15 @@
+const img = new Image(); img.src = '../wall_full.jpg'; await img.decode();
+const c = document.createElement('canvas'); c.width = 720; c.height = 1280; const g = c.getContext('2d');
+const T0 = performance.now();
+setInterval(() => { const t = (performance.now() - T0) / 1000; g.fillStyle = '#000'; g.fillRect(0, 0, 720, 1280); g.drawImage(img, 30 * Math.sin(t * 2), 20 * Math.cos(t * 1.7), 720, 1280); }, 16);
+navigator.mediaDevices.getUserMedia = async () => c.captureStream(60);
+for (let i = 0; i < 40 && document.getElementById('go').disabled; i++) await new Promise(r => setTimeout(r, 250));
+document.getElementById('go').click();
+for (let i = 0; i < 60 && !window.__arStarted; i++) await new Promise(r => setTimeout(r, 500));
+for (let i = 0; i < 40 && !window.__anchors.some(a => a.visible); i++) await new Promise(r => setTimeout(r, 250));
+await new Promise(r => setTimeout(r, 1500));
+const ev = (type, p) => dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, bubbles: true }));
+const a = window.__toScreen(-0.1, 0.1), b = window.__toScreen(0.15, -0.1);
+ev('pointerdown', a); for (let k = 0; k <= 20; k++) ev('pointermove', { x: a.x + (b.x - a.x) * k / 20, y: a.y + (b.y - a.y) * k / 20 }); ev('pointerup', b);
+await new Promise(r => setTimeout(r, 500));
+return { visible: window.__anchors.some(a => a.visible), scratched: +window.__scratched().toFixed(4), lock: window.__lock.stats, corr: Array.from(window.__lock.C).map(v => +v.toFixed(3)) };

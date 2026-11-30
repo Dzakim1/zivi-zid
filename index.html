@@ -188,9 +188,11 @@
   })();
 })();
 </script>
+<script src="lib/jsfeat-min.js"></script>
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
+import { FlowLock } from './flowlock.js';
 
 // ---- placement of the mural on the wall photo (target.jpg is 576 x 560 px) ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -235,11 +237,20 @@ for (const t of atlas) {
   t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
   t.flipY = false;                        // row 0 of the grid = top of the image
 }
+// flow lock (flowlock.js): mural follows the wall's own frame-to-frame motion, MindAR only steers it slowly.
+// ?noflow = MindAR pose only (old behaviour), ?pull=0.08 = how fast it steers toward MindAR
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.08) });
+lock.uniform.value = new THREE.Matrix3();
+const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   uniforms: { atlasA: { value: atlas[0] }, atlasB: { value: atlas[1] }, frame: { value: 0 },
-              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, corr: lock.uniform },
+  depthTest: false,
+  // corr = flow-lock correction (flowlock.js), applied on screen after MindAR's projection
+  vertexShader: `uniform mat3 corr; varying vec2 vUv;
+    void main(){ vUv = uv; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      vec3 q = corr * vec3(p.xy, p.w); gl_Position = vec4(q.xy, 0.0, q.z); }`,
   fragmentShader: `
     uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade; varying vec2 vUv;
     void main(){
@@ -338,10 +349,33 @@ function syncCameraToTracking() {
       fctx.drawImage(pending, 0, 0);
       for (const q of queued) upd(q);
       queued = [];
+      feedFlowLock(pending);
     }
     upd(e);
   };
 }
+
+// mural corners as MindAR places them (NDC), for the active marker
+const CORNERS = [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]];
+function rawQuad() {
+  const a = anchors.find(a => a.group.visible); if (!a) return null;
+  const m = a.group.children.find(c => c.material === mat); m.updateMatrix();
+  const { width: gw, height: gh } = m.geometry.parameters;
+  const M = new THREE.Matrix4().multiplyMatrices(a.group.matrix, m.matrix);
+  const P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, M);
+  return CORNERS.map(([x, y]) => { const v = new THREE.Vector3(x * gw, y * gh, 0).applyMatrix4(P); return [v.x, v.y]; });
+}
+let lastAnchor = null;
+function feedFlowLock(frameCanvas) {
+  const raw = rawQuad(), act = anchors.findIndex(a => a.group.visible);
+  if (!flowOn) { window.__muralQuad = window.__rawQuad = raw; return; }
+  if (act !== lastAnchor) { lock.reset(); lastAnchor = act; }
+  const st = mindar.video.style;
+  lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
+             width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
+  window.__muralQuad = lock.quad; window.__rawQuad = raw;
+}
+window.__lock = lock;
 
 { const go = document.getElementById('go'); go.disabled = false; }
 
