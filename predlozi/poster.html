@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Poster ekran</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@500;600;700;800&family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+  :root { --red: #e8432e; --ink: #111113; --paper: #efe9de; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font-family: 'Inter', system-ui, sans-serif; }
+  #cv { position: fixed; inset: 0; width: 100%; height: 100%; }
+  .ui { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; pointer-events: none;
+        padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom)); }
+  .meta { display: flex; justify-content: space-between; align-items: center; padding-bottom: 9px; border-bottom: 1.5px solid var(--ink);
+          font: 700 10.5px/1 'Inter'; letter-spacing: .18em; text-transform: uppercase; }
+  .meta .r { color: var(--red); }
+  .grow { flex: 1; }
+  .foot { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 10px; padding-top: 10px; border-top: 1.5px solid var(--ink);
+          margin-bottom: 14px; }
+  .cap { margin: 0; font: 600 13px/1.35 'Inter'; max-width: 230px; }
+  .cap b { color: var(--red); }
+  .no { font: 400 34px/.8 'Anton'; letter-spacing: .02em; }
+  .btns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 9px; pointer-events: auto; }
+  .b { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 17px 10px; border-radius: 14px;
+       font: 800 15.5px/1 'Inter'; letter-spacing: .01em; }
+  .b.pri { background: var(--ink); color: var(--paper); }
+  .b.alt { border: 1.5px solid var(--ink); color: var(--ink); }
+  .b svg { width: 19px; height: 19px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="ui">
+  <div class="meta"><span>Remed · The Only Truth</span><span class="r">AR</span><span>Novi Sad</span></div>
+  <div class="grow"></div>
+  <div class="foot">
+    <p class="cap">Ovaj mural je prekrečen. <b>Uperi kameru u zid</b> i vrati ga na mesto.</p>
+    <div class="no">2009</div>
+  </div>
+  <div class="btns">
+    <div class="b pri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Gledaj mural</div>
+    <div class="b alt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 20c3-1 4-4 7-5s5 1 9-4"/><path d="M4 14c2-1 3-3 5-3.5S12 11 15 8"/><path d="M5 8.5c1-.5 2-1.5 3-1.7"/></svg>Ogrebi zid</div>
+  </div>
+</div>
+<script>
+const Q = new URLSearchParams(location.search);
+const PHOTO = Q.get('foto') === '1';           // small photo of the wall, pinned like a print
+const T0 = Q.has('t') ? performance.now() - +Q.get('t') : performance.now();   // ?t=ms jumps the intro
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const atl = ['../mural_atlas_1.jpg', '../mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+const wallImg = new Image(); wallImg.src = '../start_bg.jpg';
+const PAPER = '#efe9de', INK = '#111113', RED = '#e8432e';
+// flat palette of the mural: every keyed pixel snaps to one of these -> crisp print look, no grey fringes
+const PAL = [[17, 17, 19], [226, 62, 44], [226, 216, 200], [246, 244, 238]];
+const cell = document.createElement('canvas'); cell.width = cell.height = 512; const cg = cell.getContext('2d', { willReadFrequently: true });
+const tint = document.createElement('canvas'); tint.width = tint.height = 512; const tg = tint.getContext('2d');
+const halo = document.createElement('canvas'); halo.width = halo.height = 512; const hg = halo.getContext('2d');
+function makeHalo(r) {          // paper-coloured outline around the figure, like a cut-out sticker
+  tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, 512, 512); tg.drawImage(cell, 0, 0);
+  tg.globalCompositeOperation = 'source-in'; tg.fillStyle = PAPER; tg.fillRect(0, 0, 512, 512);
+  hg.clearRect(0, 0, 512, 512);
+  for (let a = 0; a < 16; a++) hg.drawImage(tint, Math.cos(a / 16 * 6.283) * r, Math.sin(a / 16 * 6.283) * r);
+  hg.drawImage(tint, 0, 0);
+}
+// paper grain, made once
+const grain = document.createElement('canvas'); grain.width = grain.height = 256; {
+  const gg = grain.getContext('2d'), id = gg.createImageData(256, 256);
+  for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 20; }
+  gg.putImageData(id, 0, 0);
+}
+let W, H, dpr;
+function layout() { dpr = Math.min(devicePixelRatio || 1, 2.5); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; }
+addEventListener('resize', layout); layout();
+function keyFrame(f) {
+  const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
+  if (!(img.complete && img.naturalWidth)) return false;
+  cg.clearRect(0, 0, 512, 512); cg.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+  const im = cg.getImageData(0, 0, 512, 512), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = Math.hypot(d[i] - 53, d[i + 1] - 53, d[i + 2] - 53) / 255;
+    if (k < .09) { d[i + 3] = 0; continue; }
+    let best = 0, bd = 1e9;
+    for (let p = 0; p < PAL.length; p++) { const c = PAL[p], dd = (d[i] - c[0]) ** 2 + (d[i + 1] - c[1]) ** 2 + (d[i + 2] - c[2]) ** 2; if (dd < bd) { bd = dd; best = p; } }
+    d[i] = PAL[best][0]; d[i + 1] = PAL[best][1]; d[i + 2] = PAL[best][2]; d[i + 3] = 255;
+  }
+  cg.putImageData(im, 0, 0); return true;
+}
+const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+function word(text, y, size, style, t) {          // t = 0..1 intro progress for this word (slides up out of a mask)
+  g.save();
+  g.beginPath(); g.rect(0, y - size * .9, W, size * .92); g.clip();
+  const off = (1 - ease(t)) * size * .9;
+  g.font = `400 ${size}px Anton`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  if (style === 'outline') { g.lineWidth = Math.max(2, size * .035); g.strokeStyle = RED; g.lineJoin = 'round'; g.strokeText(text, W / 2, y + off); }
+  else if (style === 'cut') {     // ink letters with a paper edge, so they read in front of the black figure
+    g.lineWidth = 7; g.strokeStyle = PAPER; g.lineJoin = 'round'; g.strokeText(text, W / 2, y + off);
+    g.fillStyle = INK; g.fillText(text, W / 2, y + off);
+  }
+  else { g.fillStyle = style; g.fillText(text, W / 2, y + off); }
+  g.restore();
+}
+function fitSize(text) { g.font = '400 200px Anton'; return 200 * (W - 30) / g.measureText(text).width; }
+(function draw() {
+  const now = performance.now() - T0;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+  // type spread over the free height: MURAL at the top, KURAL at the bottom, BEFORE across the middle;
+  // the figure stands between them and only overlaps their edges
+  const s1 = fitSize('MURAL'), s2 = fitSize('BEFORE'), s3 = fitSize('KURAL');
+  const freeTop = 50, freeBot = H - 178;
+  const y1 = freeTop + 8 + s1 * .9, y3 = freeBot - 6;
+  const y2 = (y1 + (y3 - s3 * .9)) / 2 + s2 * .45;
+  word('MURAL', y1, s1, INK, now / 700);
+  const ok = keyFrame(Math.floor(now / 20) % 121);
+  const figTop = y1 - s1 * .22, figBot = y3 - s3 * .62;      // head over the foot of MURAL, feet on top of KURAL
+  const fig = Math.min(W * 1.25, (figBot - figTop) / .93);
+  const fy = (figTop + figBot) / 2 - fig * .5 + (1 - ease((now - 350) / 900)) * 40;
+  if (ok) {
+    makeHalo(9);
+    g.globalAlpha = ease((now - 350) / 600);
+    g.drawImage(halo, (W - fig) / 2, fy, fig, fig);
+    g.drawImage(cell, (W - fig) / 2, fy, fig, fig);
+    g.globalAlpha = 1;
+  }
+  word('BEFORE', y2, s2, 'outline', (now - 120) / 700);
+  word('KURAL', y3, s3, 'cut', (now - 240) / 700);
+  // pinned photo of the wall today (?foto=1)
+  if (PHOTO && wallImg.complete && wallImg.naturalWidth) {
+    const pw = Math.min(104, W * .27), ph = pw * 1.18, px = W - pw - 10, py = y2 - s2 * .2;
+    const a = ease((now - 900) / 500);
+    if (a > 0 && py + ph < H - 150) {
+      g.save(); g.globalAlpha = a; g.translate(px + pw / 2, py + ph / 2); g.rotate(.06);
+      g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 14; g.shadowOffsetY = 5;
+      g.fillStyle = '#fbf9f4'; g.fillRect(-pw / 2, -ph / 2, pw, ph); g.shadowColor = 'transparent';
+      const iw = pw - 12, ih = iw * .92;
+      g.drawImage(wallImg, 60, 420, 1040, 1040 * .92, -iw / 2, -ph / 2 + 6, iw, ih);
+      g.fillStyle = INK; g.font = '400 13px "Permanent Marker"'; g.textAlign = 'center';
+      g.fillText('ovaj zid, danas', 0, ph / 2 - 9);
+      g.restore();
+    }
+  }
+  // grain on top of everything
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'source-over';
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

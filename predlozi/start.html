@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Predlozi ekrana</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@500;600;700;800&family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+  :root { --red: #e8432e; --ink: #0d0d0f; --paper: #f1ece2; --mute: rgba(244,241,234,.7); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font-family: 'Inter', system-ui, sans-serif; }
+  #cv { position: fixed; inset: 0; width: 100%; height: 100%; }
+  .ui { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box;
+        padding: calc(26px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom)); pointer-events: none; }
+  .grow { flex: 1; }
+  .btns { display: flex; flex-direction: column; gap: 11px; }
+  .b { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 17px; border-radius: 999px;
+       font: 700 17px/1 'Inter'; color: var(--paper); }
+  .b.pri { background: var(--red); box-shadow: 0 10px 30px rgba(232,67,46,.45); }
+  .b.alt { border: 1.5px solid rgba(244,241,234,.75); background: rgba(13,13,15,.35); backdrop-filter: blur(8px); }
+  .b svg { width: 20px; height: 20px; }
+  h1 { margin: 0; font: 400 74px/.86 'Anton', Impact, sans-serif; text-transform: uppercase; white-space: nowrap; }
+  h1 span { color: var(--red); }
+  .eyebrow { font: 600 10.5px/1 'Inter'; letter-spacing: .22em; text-transform: uppercase; color: var(--mute); }
+
+  /* ---- B: pre / posle ---- */
+  .vB .top { display: flex; justify-content: space-between; }
+  .vB h1 { font-size: 64px; }
+  .vB .lab { position: fixed; top: 46%; font: 800 11px/1 'Inter'; letter-spacing: .2em; padding: 6px 9px; border-radius: 4px; }
+  /* ---- C: ogrebi teaser ---- */
+  .vC h1 { font-size: 66px; }
+  .vC .note { margin-top: 12px; font: 400 21px/1.1 'Permanent Marker', cursive; color: var(--paper); transform: rotate(-3deg);
+              transform-origin: left; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+  .vC .note b { color: var(--red); font-weight: 400; }
+  /* ---- D: tipografski ---- */
+  body.vD { background: var(--paper); color: var(--ink); }
+  .vD .eyebrow { color: rgba(13,13,15,.55); display: flex; justify-content: space-between; }
+  .vD .b.pri { background: var(--ink); color: var(--paper); box-shadow: none; }
+  .vD .b.alt { border-color: var(--ink); color: var(--ink); background: transparent; backdrop-filter: none; }
+  .vD .cap { margin: 0 0 14px; font: 600 13px/1.4 'Inter'; color: rgba(13,13,15,.7); text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="ui" id="ui"></div>
+<script>
+const V = new URLSearchParams(location.search).get('v') || 'B';
+document.body.classList.add('v' + V);
+const eye = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const scr = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20c3-1 4-4 7-5s5 1 9-4"/><path d="M4 14c2-1 3-3 5-3.5S12 11 15 8"/><path d="M5 8.5c1-.5 2-1.5 3-1.7"/></svg>';
+const btns = `<div class="btns"><div class="b pri">${eye}Gledaj mural</div><div class="b alt">${scr}Ogrebi zid</div></div>`;
+const ui = document.getElementById('ui');
+if (V === 'B') ui.innerHTML = `<div class="top eyebrow"><span>Danas</span><span>2009</span></div><div class="grow"></div>
+  <div class="eyebrow" style="margin-bottom:8px">Remed · The Only Truth</div><h1>Mural<br><span>before Kural</span></h1><div style="height:18px"></div>${btns}`;
+if (V === 'C') ui.innerHTML = `<div class="eyebrow">Remed · The Only Truth · 2009</div><div style="height:8px"></div>
+  <h1>Mural<br><span>before Kural</span></h1><div class="note">Ispod ove boje <b>nešto</b> živi…</div><div class="grow"></div>${btns}`;
+if (V === 'D') ui.innerHTML = `<div class="eyebrow"><span>Remed · The Only Truth</span><span>2009 → danas</span></div><div class="grow"></div>
+  <p class="cap">Ovaj mural je prekrečen. Uperi kameru u zid i vrati ga.</p>${btns}`;
+
+// ---------- shared drawing ----------
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const bg = new Image(); bg.src = '../start_bg.jpg';
+const atl = ['../mural_atlas_1.jpg', '../mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+const IW = 1152, IH = 1930, K = 2, CROP_Y = 140, SKY = 'rgb(43,49,53)', GROUND = 'rgb(30,26,22)';
+const P = { centerX: 283, bottomY: 604, size: 496 };
+const cell = document.createElement('canvas'); cell.width = cell.height = 512; const cg = cell.getContext('2d', { willReadFrequently: true });
+const paint = document.createElement('canvas'); paint.width = paint.height = 512; const pg = paint.getContext('2d');
+let W, H, dpr, s, ox, oy;
+function layout() { dpr = Math.min(devicePixelRatio || 1, 2.5); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr;
+  s = Math.max(W / IW, H * .86 / IH); ox = (W - IW * s) / 2; oy = V === 'B' ? -H * .02 : Math.min(H * .04, H - IH * s * .93); }
+addEventListener('resize', layout); layout();
+function keyFrame(f) {
+  const img = f >= 64 ? atl[1] : atl[0]; f %= 64;
+  if (!(img.complete && img.naturalWidth)) return false;
+  cg.clearRect(0, 0, 512, 512); cg.drawImage(img, (f % 8) * 512, Math.floor(f / 8) * 512, 512, 512, 0, 0, 512, 512);
+  const im = cg.getImageData(0, 0, 512, 512), d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const t = Math.min(1, Math.max(0, (Math.hypot(d[i] - 53, d[i + 1] - 53, d[i + 2] - 53) / 255 - .05) / .06)); d[i + 3] = 255 * t * t * (3 - 2 * t); }
+  cg.putImageData(im, 0, 0); return true;
+}
+const box = () => ({ x: (P.centerX - P.size / 2) * K, y: (CROP_Y + P.bottomY - P.size) * K, s: P.size * K });
+function wall() {
+  g.fillStyle = SKY; g.fillRect(0, 0, W, H * .55); g.fillStyle = GROUND; g.fillRect(0, H * .55, W, H);
+  if (bg.complete && bg.naturalWidth) g.drawImage(bg, ox, oy, IW * s, IH * s);
+}
+function paintedMural() {     // mural with wall texture through it
+  const b = box();
+  pg.globalCompositeOperation = 'source-over'; pg.clearRect(0, 0, 512, 512); pg.drawImage(cell, 0, 0);
+  pg.globalCompositeOperation = 'soft-light'; pg.globalAlpha = .7; pg.drawImage(bg, b.x, b.y, b.s, b.s, 0, 0, 512, 512);
+  pg.globalCompositeOperation = 'destination-in'; pg.globalAlpha = 1; pg.drawImage(cell, 0, 0); pg.globalCompositeOperation = 'source-over';
+  return b;
+}
+function shade(top, bottom) {
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, `rgba(13,13,15,${top})`); gr.addColorStop(.25, 'rgba(13,13,15,0)'); gr.addColorStop(.55, 'rgba(13,13,15,0)'); gr.addColorStop(1, `rgba(13,13,15,${bottom})`);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+// fixed scratch strokes for C (in mural-box units 0..1)
+const strokes = [[[.18,.30],[.42,.22],[.70,.34],[.55,.48],[.30,.55],[.48,.66],[.78,.60]], [[.25,.78],[.50,.72],[.72,.82]]];
+const t0 = performance.now();
+(function draw() {
+  const now = performance.now() - t0, f = Math.floor(now / 20) % 121;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ok = keyFrame(f) && bg.complete;
+  if (V === 'B') {
+    wall();
+    const X = new URLSearchParams(location.search).get('x'); const x = W * (X ? +X : .5 + .28 * Math.sin(now / 1400));
+    if (ok) { const b = paintedMural(); g.save(); g.beginPath(); g.rect(x, 0, W - x, H); g.clip(); g.globalAlpha = .96; g.drawImage(paint, ox + b.x * s, oy + b.y * s, b.s * s, b.s * s); g.restore(); }
+    shade(.6, .95);
+    g.fillStyle = '#f4f1ea'; g.fillRect(x - 1, H * .06, 2, H * .66);
+    g.beginPath(); g.arc(x, H * .42, 19, 0, 7); g.fill();
+    g.fillStyle = '#0d0d0f'; g.font = '700 14px Inter'; g.textAlign = 'center'; g.fillText('‹ ›', x, H * .42 + 5);
+    g.font = '800 11px Inter'; g.textAlign = 'right'; g.fillStyle = 'rgba(244,241,234,.9)'; g.fillText('DANAS', x - 12, H * .42 + 44);
+    g.textAlign = 'left'; g.fillStyle = '#e8432e'; g.fillText('2009', x + 12, H * .42 + 44);
+  }
+  if (V === 'C') {
+    wall();
+    if (ok) {
+      const b = paintedMural();
+      // scratch mask: thick rough strokes inside the mural box
+      const m = document.createElement('canvas'); m.width = m.height = 512; const mg = m.getContext('2d');
+      mg.lineCap = mg.lineJoin = 'round'; mg.strokeStyle = '#000';
+      for (const st of strokes) for (let k = 0; k < 3; k++) { mg.lineWidth = 120 - k * 18; mg.beginPath(); st.forEach(([u, v], i) => { const px = u * 512 + Math.sin(i * 7 + k) * 10, py = v * 512 + Math.cos(i * 5 + k) * 10; i ? mg.lineTo(px, py) : mg.moveTo(px, py); }); mg.stroke(); }
+      // revealed = old grey wall + mural, only inside the scratch
+      const r = document.createElement('canvas'); r.width = r.height = 512; const rg = r.getContext('2d');
+      rg.fillStyle = '#3b3c40'; rg.fillRect(0, 0, 512, 512); rg.drawImage(paint, 0, 0);
+      rg.globalCompositeOperation = 'destination-in'; rg.drawImage(m, 0, 0);
+      g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 10; g.shadowOffsetY = 3;
+      g.drawImage(r, ox + b.x * s, oy + b.y * s, b.s * s, b.s * s); g.restore();
+    }
+    shade(.65, .95);
+  }
+  if (V === 'D') {
+    g.fillStyle = '#f1ece2'; g.fillRect(0, 0, W, H);
+    // giant stacked type behind the figure
+    g.fillStyle = '#0d0d0f'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const lines = ['MURAL', 'BEFORE', 'KURAL'], top = H * .1;
+    lines.forEach((t, i) => { let fs = 200; g.font = `400 ${fs}px Anton`; const w = g.measureText(t).width; fs *= (W - 30) / w; g.font = `400 ${fs}px Anton`;
+      g.fillStyle = i === 1 ? '#e8432e' : '#0d0d0f'; g.fillText(t, W / 2, top + (i + 1) * fs * .9); });
+    if (ok) { const sz = Math.min(W * 1.05, H * .6); g.drawImage(cell, (W - sz) / 2, H * .66 - sz * .96, sz, sz); }
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
