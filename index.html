@@ -126,7 +126,10 @@ const mindar = new MindARThree({
   uiScanning: 'no', uiLoading: 'no',
   // One-euro filter: minCF = smoothing when still (lower = steadier), beta = how fast it catches up when moving
   // (higher = less lag). Overridable from the URL for on-site tuning: ?cf=0.001&beta=1000
-  filterMinCF: +(Q.get('cf') ?? 0.001), filterBeta: +(Q.get('beta') ?? 1000),
+  // 30 Nov: beta 1000 left the filter wide open whenever the phone moved even a little (always, handheld) ->
+  // visible shake on site. Simulated handheld sway + tracking noise: cf 0.002 / beta 0.02 halves the shake
+  // (8.8 -> 4.1) with no more average offset than before (6.2 -> 5.5) and max offset 38 -> 21.
+  filterMinCF: +(Q.get('cf') ?? 0.002), filterBeta: +(Q.get('beta') ?? 0.02),
 });
 const { renderer, scene, camera } = mindar;
 // two markers of the same wall in the same frame: 0 = day photo, 1 = night photo (aligned by align_night.py)
@@ -188,6 +191,7 @@ for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; 
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
+  askForSharperCamera();
   await mindar.start();
   if (!Q.has('live')) syncCameraToTracking();   // ?live = old behaviour (live video, mural lags behind)
   if (Q.has('marker')) {                          // test: ?marker=1 uses only the night photo, ?marker=0 only the day photo
@@ -210,6 +214,23 @@ document.getElementById('go').onclick = async () => {
   recBtn.style.display = 'block';
   window.__arStarted = true;
 };
+// ---------------- camera resolution ----------------
+// MindAR asks for the camera without a size, and iPhone Safari then gives only 640x480: the wall position is
+// estimated from a tiny picture and the mural shakes (seen on site 30 Nov). Ask for 1280x720 instead
+// (?res=480 / ?res=1080 to compare on site).
+function askForSharperCamera() {
+  const md = navigator.mediaDevices;
+  if (!md || md.__sharper) return;
+  const long = { 480: 640, 720: 1280, 1080: 1920 }[Q.get('res') || '720'] || 1280;
+  const short = Math.round(long * 9 / 16);
+  const gum = md.getUserMedia.bind(md);
+  md.getUserMedia = c => {
+    const v = (c && typeof c.video === 'object') ? c.video : {};
+    return gum({ ...c, video: { ...v, width: { ideal: long }, height: { ideal: short } } });
+  };
+  md.__sharper = true;
+}
+
 // ---------------- glue: show the exact camera frame the wall position was computed from ----------------
 // MindAR shows the live <video>, but computing the wall position takes a few frames, so the mural trails
 // behind the wall whenever the phone moves. Here every frame MindAR analyses is first copied into a canvas;
