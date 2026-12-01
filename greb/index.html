@@ -69,6 +69,7 @@
   "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
 } }
 </script>
+<script src="../stats.js"></script>
 </head>
 <body>
 <div id="ar"></div>
@@ -340,7 +341,8 @@ const coach = document.getElementById('coach');
 let scratchHits = 0;
 const LEARNED = 30;                     // ~30 finger samples on the wall = they got it
 const updateCoach = () => coach.classList.toggle('on', visible && scratchHits < LEARNED);
-const refresh = () => { visible = anchors.some(a => a.visible); hint.style.opacity = visible ? 0 : 1; updateCoach(); };
+const refresh = () => { visible = anchors.some(a => a.visible); hint.style.opacity = visible ? 0 : 1; updateCoach();
+  if (visible) window.stat && stat('zid-pronadjen', 'Kamera našla zid (greb)'); };
 for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
 
 // ---------------- touch → wall: raycast from the finger to the tracked wall ----------------
@@ -368,7 +370,7 @@ function onMove(e) {
   const pts = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   for (const p of pts.length ? pts : [e]) {
     const uv = wallUV(p.clientX, p.clientY);
-    if (uv) { scratchTo(uv.x, uv.y); if (scratchHits < LEARNED && ++scratchHits === LEARNED) updateCoach(); }
+    if (uv) { scratchTo(uv.x, uv.y); if (scratchHits < LEARNED && ++scratchHits === LEARNED) { updateCoach(); window.stat && stat('grebao', 'Grebao po zidu'); } }
     else last = null;
   }
 }
@@ -386,7 +388,7 @@ document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
   askForSharperCamera();
   try { await mindar.start(); }
-  catch (e) {   // e.g. autostart without a tap was refused: show the start screen with its button again
+  catch (e) {   window.stat && stat('kamera-greska', 'Kamera nije pokrenuta');   // e.g. autostart without a tap was refused: show the start screen with its button again
     console.warn('camera start failed', e);
     if (Q.has('go')) { location.replace(location.pathname); return; }   // fresh page, waits for a tap
     document.getElementById('start').style.display = '';
@@ -509,7 +511,7 @@ function startRec() {
   chunks = [];
   recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
   recorder.onstop = showClip;
-  recorder.start(500);
+  recorder.start(500); window.stat && stat('snimanje', 'Pokrenuo snimanje');
   recording = true; recBtn.classList.add('on');
   t0 = performance.now(); timer.style.display = 'block';
   tick = setInterval(() => {
@@ -540,7 +542,7 @@ document.getElementById('again').onclick = () => { clip.pause(); done.style.disp
 document.getElementById('save').onclick = async () => {
   if (!lastFile) return;
   if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
-    try { await navigator.share({ files: [lastFile] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [lastFile] }); window.stat && stat('snimak-podeljen', 'Sačuvao/podelio snimak'); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = clip.src; a.download = lastFile.name; document.body.appendChild(a); a.click(); a.remove();

@@ -9,7 +9,7 @@ Run: python make_qr.py   -> qr-print/*.png (+ 300 dpi size noted in the file nam
 import qrcode
 from PIL import Image, ImageDraw, ImageFilter
 
-URL = "https://dzakim1.github.io/zivi-zid/"
+URL = "https://dzakim1.github.io/zivi-zid/?qr"     # ?qr = counted as a QR scan (stats.js)
 M = 48                      # px per module
 BORDER = 4                  # quiet zone in modules (scanners need it)
 INK = (16, 16, 18)
