@@ -147,7 +147,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { FlowLock } from './flowlock.js';
+import { FlowLock, solve4 } from './flowlock.js';
 
 // ---- wall geometry: target.jpg is 576 x 560 px; 1 target unit = full target width, origin = center, y up ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -165,7 +165,9 @@ const mindar = new MindARThree({
 });
 const { renderer, scene, camera } = mindar;
 // two markers of the same wall in the same frame: 0 = day photo, 1 = night photo
-const anchors = [mindar.addAnchor(0), mindar.addAnchor(1)];
+// markers: 0 = day photo, 1 = night photo (same frame), 2.. = close-up pieces of the wall (tiles.json, target.jpg px)
+const TILES = Object.values(await fetch('tiles.json').then(r => r.json()).catch(() => ({})));
+const anchors = [0, 1, ...TILES.map((_, i) => i + 2)].map(i => mindar.addAnchor(i));
 window.__anchors = anchors;
 
 const px = v => v / TARGET_W;
@@ -323,9 +325,15 @@ const mat = new THREE.ShaderMaterial({
     }`,
 });
 const geo = new THREE.PlaneGeometry(sW, sH);
-const surfaces = anchors.map(a => {
+const surfaces = anchors.map((a, i) => {
   const s = new THREE.Mesh(geo, mat);
-  s.position.set(sX0 + sW / 2, sY0 + sH / 2, 0.001);
+  const cx = sX0 + sW / 2, cy = sY0 + sH / 2;
+  if (i < 2) s.position.set(cx, cy, 0.001);
+  else {   // close-up piece: its anchor's unit is the piece's width, so rescale and shift the same wall surface
+    const [tx, ty, tw, th] = TILES[i - 2];
+    s.scale.set(TARGET_W / tw, TARGET_W / tw, 1);
+    s.position.set((cx * TARGET_W + TARGET_W / 2 - tx - tw / 2) / tw, (ty + th / 2 - TARGET_H / 2 + cy * TARGET_W) / tw, 0.001);
+  }
   a.group.add(s);
   return s;
 });
@@ -468,6 +476,13 @@ function feedFlowLock(frameCanvas) {
   const st = mindar.video.style;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
+  // test hook (tools/footagetest.js): where the mural square is drawn on screen (NDC)
+  const drawn = raw && (flowOn ? lock.quad : raw), h = drawn && solve4([[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]], drawn);
+  const u = x => (x - (sX0 + sW / 2)) / sW, v = y => (y - (sY0 + sH / 2)) / sH;
+  window.__muralQuad = h ? [[mX0, mY0 + mSize], [mX0 + mSize, mY0 + mSize], [mX0 + mSize, mY0], [mX0, mY0]].map(([x, y]) => {
+    const X = u(x), Y = v(y), w = h[6] * X + h[7] * Y + h[8];
+    return [(h[0] * X + h[1] * Y + h[2]) / w, (h[3] * X + h[4] * Y + h[5]) / w];
+  }) : null;
 }
 window.__lock = lock;
 

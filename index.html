@@ -193,7 +193,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { FlowLock } from './flowlock.js';
+import { FlowLock, solve4 } from './flowlock.js';
 
 // ---- placement of the mural on the wall photo (target.jpg is 576 x 560 px) ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -217,8 +217,10 @@ const mindar = new MindARThree({
   filterMinCF: +(Q.get('cf') ?? 0.002), filterBeta: +(Q.get('beta') ?? 0.02),
 });
 const { renderer, scene, camera } = mindar;
-// two markers of the same wall in the same frame: 0 = day photo, 1 = night photo (aligned by align_night.py)
-const anchors = [mindar.addAnchor(0), mindar.addAnchor(1)];
+// markers of the same wall: 0 = day photo, 1 = night photo (both in the same frame, align_photo.py / align_night.py),
+// 2.. = close-up pieces of the wall (make_tiles.py, tiles.json: where each piece sits, in target.jpg px)
+const TILES = Object.values(await fetch('tiles.json').then(r => r.json()).catch(() => ({})));
+const anchors = [0, 1, ...TILES.map((_, i) => i + 2)].map(i => mindar.addAnchor(i));
 const anchor = anchors[0];
 window.__anchor = anchor; window.__anchors = anchors;
 
@@ -240,18 +242,19 @@ for (const t of atlas) {
 }
 // flow lock (flowlock.js): mural follows the wall's own frame-to-frame motion, MindAR only steers it slowly.
 // ?noflow = MindAR pose only (old behaviour), ?pull=0.2 = how fast MindAR's averaged guess steers it
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2) });
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40) });
 lock.uniform.value = new THREE.Matrix3();
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   uniforms: { atlasA: { value: atlas[0] }, atlasB: { value: atlas[1] }, frame: { value: 0 },
-              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, corr: lock.uniform },
+              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, hq: { value: new THREE.Matrix3() } },
   depthTest: false,
-  // corr = flow-lock correction (flowlock.js), applied on screen after MindAR's projection
-  vertexShader: `uniform mat3 corr; varying vec2 vUv;
-    void main(){ vUv = uv; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      vec3 q = corr * vec3(p.xy, p.w); gl_Position = vec4(q.xy, 0.0, q.z); }`,
+  // The mural is drawn straight onto the screen where the flow lock says the wall is: hq maps the unit square
+  // (mural corners) to screen NDC. It no longer hangs on MindAR's anchor, so it stays on the wall while MindAR
+  // has lost it (only part of the wall in view, someone walking past) - seen in footage 2 Dec: lost 69% of frames.
+  vertexShader: `uniform mat3 hq; varying vec2 vUv;
+    void main(){ vUv = uv; vec3 q = hq * vec3(position.xy, 1.0); gl_Position = vec4(q.xy, 0.0, q.z); }`,
   fragmentShader: `
     uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade; varying vec2 vUv;
     void main(){
@@ -267,10 +270,31 @@ const mat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(c.rgb, a);
     }`,
 });
+// invisible stand-ins on MindAR's anchors: only used to read where MindAR puts the mural corners (rawQuad)
 const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
-plane.position.set(cx, cy, 0.001);
+plane.position.set(cx, cy, 0.001); plane.visible = false;
 anchor.group.add(plane);
-anchors[1].group.add(plane.clone());          // same mesh + material, same placement
+anchors[1].group.add(plane.clone());
+// on a close-up piece the anchor's unit is that piece's width: put the mural where it sits relative to the piece
+TILES.forEach(([tx, ty, tw, th], i) => {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(MURAL.size / tw, MURAL.size / tw), mat);
+  p.position.set((MURAL.centerX - (tx + tw / 2)) / tw, ((ty + th / 2) - (MURAL.bottomY - MURAL.size / 2)) / tw, 0.001);
+  p.visible = false;
+  anchors[i + 2].group.add(p);
+});
+// the mural that is actually drawn
+const overlay = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+overlay.frustumCulled = false; overlay.renderOrder = 1;
+scene.add(overlay);
+const UNIT = [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]];
+let shown = false;     // mural on screen (flow lock has the wall)
+function placeOverlay(q) {
+  const h = q && solve4(UNIT, q);
+  shown = !!h; window.__shown = shown;
+  if (h) mat.uniforms.hq.value.set(...h);
+  hint.style.opacity = shown ? 0 : 1;
+  if (shown) window.stat && stat('zid-pronadjen', 'Kamera našla zid (video mural)');
+}
 
 if (debug) {  // faint wall photo + outline, to check alignment
   const t = new THREE.TextureLoader().load('target.jpg');
@@ -280,8 +304,7 @@ if (debug) {  // faint wall photo + outline, to check alignment
 }
 
 let visible = false;
-const refresh = () => { visible = anchors.some(a => a.visible); hint.style.opacity = visible ? 0 : 1;
-  if (visible) window.stat && stat('zid-pronadjen', 'Kamera našla zid (video mural)'); };
+const refresh = () => { visible = anchors.some(a => a.visible); };
 for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
 
 document.getElementById('go').onclick = async () => {
@@ -302,7 +325,7 @@ document.getElementById('go').onclick = async () => {
                                                   width: mindar.video.style.width, height: mindar.video.style.height });
     mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
-    f.value += ((visible ? 1 : 0) - f.value) * 0.15;
+    f.value += ((shown ? 1 : 0) - f.value) * 0.15;
     renderer.render(scene, camera);
     if (recording) compose();   // must run right after render, while the WebGL frame is still there
     if (window.__probe) window.__probe();   // test hook
@@ -370,12 +393,13 @@ function rawQuad() {
 }
 function feedFlowLock(frameCanvas) {
   const raw = rawQuad();
-  if (!flowOn) { window.__muralQuad = window.__rawQuad = raw; return; }
+  if (!flowOn) { window.__muralQuad = window.__rawQuad = raw; placeOverlay(raw); return; }
   // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
   window.__muralQuad = lock.quad; window.__rawQuad = raw;
+  placeOverlay(lock.quad);
 }
 window.__lock = lock;
 

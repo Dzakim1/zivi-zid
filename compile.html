@@ -6,10 +6,10 @@
 <script type="module">
 import 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
 const s = document.getElementById('s');
-// target 0 = day photo, target 1 = night photo warped into the same frame (align_night.py)
+// target 0 = day photo (target_day2.jpg: his 2 Dec photo, 2x sharper than target.jpg, align_photo.py), target 1 = night photo warped into the same frame (align_night.py)
 // ?only=target_night.jpg&out=night_only.mind compiles a single test marker
 const P = new URLSearchParams(location.search);
-const list = P.get('only') ? [P.get('only')] : ['target.jpg', 'target_night.jpg'];
+const list = P.get('only') ? [P.get('only')] : P.get('list') ? P.get('list').split(',') : ['target_day2.jpg', 'target_night.jpg', 'tile_carriage.jpg', 'tile_men.jpg', 'tile_street.jpg'];   // same order as tiles.json
 const OUT = P.get('out') || 'targets.mind';
 const imgs = await Promise.all(list.map(async u => { const i = new Image(); i.src = u; await i.decode(); return i; }));
 const compiler = new window.MINDAR.IMAGE.Compiler();

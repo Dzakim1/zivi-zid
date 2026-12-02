@@ -33,7 +33,7 @@ const inv = m => {
 };
 const apply = (m, x, y) => { const w = m[6] * x + m[7] * y + m[8]; return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w]; };
 // exact homography from 4 point pairs (src -> dst)
-function solve4(src, dst) {
+export function solve4(src, dst) {
   const A = [], b = [];
   for (let k = 0; k < 4; k++) {
     const [x, y] = src[k], [u, v] = dst[k];
@@ -51,10 +51,11 @@ function solve4(src, dst) {
 }
 
 export class FlowLock {
-  constructor({ pull = 0.2, snap = 0.25 } = {}) {
+  constructor({ pull = 0.2, snap = 0.25, hold = 15 } = {}) {
+    this.hold = hold;                 // max frames to keep following the wall on flow alone while MindAR has lost it
     // how much of the gap to MindAR's guess is closed per frame. Right after the wall is found this starts at
     // 1/2, 1/3, 1/4 ... (= a plain average of MindAR's guesses so far), and settles at `pull`.
-    this.pull = pull; this.k = 0; this.disagree = 0; this.lost = 0;
+    this.pull = pull; this.odd = 0; this.k = 0; this.disagree = 0; this.lost = 0;
     this.snap = snap;                 // jump straight to MindAR if we are off by more than this (x mural size)
     this.uniform = { value: null };   // set by the caller to a THREE.Matrix3; we fill it
     this.C = I3();
@@ -85,6 +86,7 @@ export class FlowLock {
 
   // box = { left, top, width, height } of the video on screen (css px), cw/ch = renderer size (css px)
   frame(src, raw, box, cw, ch) {
+    const rawIn = raw;     // MindAR's guess as given (the correction C must map from it, even when we ignore it below)
     const J = window.jsfeat, tA = performance.now(), tm = this.stats.ms || (this.stats.ms = {});
     const mark = k => { const t = performance.now(); tm[k] = +((tm[k] || 0) * 0.9 + (t - (this._t || tA)) * 0.1).toFixed(2); this._t = t; };
     this._t = tA;
@@ -128,24 +130,44 @@ export class FlowLock {
     }
 
     mark('flow');
+    // MindAR sometimes reports a wildly wrong wall for a few frames in a row (footage 2 Dec, f336-342: a quad 10x
+    // too big, off screen) and the mural used to jump onto it. A guess whose size differs a lot from where we
+    // follow the wall is ignored, unless MindAR keeps insisting for ~1/2 s (then we were the ones who were wrong).
+    if (raw && this.est) {
+      const area = q => { let A = 0; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; A += p[0] * r[1] - r[0] * p[1]; } return A / 2; };
+      const ar = area(raw) / area(this.est);
+      if (!(ar > 0.6 && ar < 1.6)) {
+        if (++this.odd < 12) { raw = null; this.stats.odd = (this.stats.odd || 0) + 1; }
+      } else this.odd = 0;
+    }
     // where the mural should be drawn
-    if (!raw) {          // MindAR lost the wall for a moment: keep following it with the flow for up to ~half a second
-      if (this.est && Hn && ++this.lost < 15) this.est = this.est.map(([x, y]) => apply(Hn, x, y));
-      else { this.est = null; this.k = 0; }
+    // a broken flow estimate (bad point matches) can throw the quad far away or fold it: ignore it
+    const area = q => { let A = 0; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; A += p[0] * r[1] - r[0] * p[1]; } return A / 2; };
+    const sane = (from, to) => {
+      const size = Math.hypot(from[2][0] - from[0][0], from[2][1] - from[0][1]);
+      const step = Math.max(...to.map((p, i) => Math.hypot(p[0] - from[i][0], p[1] - from[i][1])));
+      const ar = area(to) / area(from);
+      return step < 0.2 * size && ar > 0.85 && ar < 1.18;
+    };
+    if (!raw) {
+      // MindAR lost the wall (only part of it in view, someone in front, blur). The details of the wall we
+      // follow are still there, so keep the mural on them for as long as the flow holds; give up only after
+      // the flow itself has failed for ~half a second in a row (wall really out of view).
+      // (flow alone slowly drifts, so not forever: `hold` frames, then the mural fades until MindAR finds the wall)
+      if (this.est && ++this.lost < this.hold) {
+        if (Hn && sane(this.est, this.est.map(([x, y]) => apply(Hn, x, y)))) this.est = this.est.map(([x, y]) => apply(Hn, x, y));
+      } else { this.est = null; this.k = 0; this.lost = 0; }
     }
     else if (!this.est) { this.est = raw.map(p => p.slice()); this.k = 0; }
     else {
       this.lost = 0;
       const size = Math.hypot(raw[2][0] - raw[0][0], raw[2][1] - raw[0][1]);
       // flow failed this once (blur, someone walking past): assume the wall stayed put rather than jump
-      let moved = Hn ? this.est.map(([x, y]) => apply(Hn, x, y)) : this.est;
-      // a broken flow estimate (bad point matches) can throw the quad far away or fold it: ignore it
-      const area = q => { let A = 0; for (let i = 0; i < 4; i++) { const p = q[i], r = q[(i + 1) % 4]; A += p[0] * r[1] - r[0] * p[1]; } return A / 2; };
-      if (Hn) {
-        const step = Math.max(...moved.map((p, i) => Math.hypot(p[0] - this.est[i][0], p[1] - this.est[i][1])));
-        const ar = area(moved) / area(this.est);
-        if (!(step < 0.2 * size && ar > 0.85 && ar < 1.18)) { moved = this.est; this.stats.rejected = (this.stats.rejected || 0) + 1; }
-      }
+      // flow failed this frame (fast pan, blur): move with MindAR's own step since its last guess instead of
+      // freezing, which made the mural stop and then catch up with a jump (footage 2 Dec, fast pans)
+      let moved = Hn ? this.est.map(([x, y]) => apply(Hn, x, y))
+        : this.lastRaw ? this.est.map(([x, y], i) => [x + raw[i][0] - this.lastRaw[i][0], y + raw[i][1] - this.lastRaw[i][1]]) : this.est;
+      if (Hn && !sane(this.est, moved)) { moved = this.est; this.stats.rejected = (this.stats.rejected || 0) + 1; }
       const off = moved.reduce((s, p, i) => s + Math.hypot(p[0] - raw[i][0], p[1] - raw[i][1]), 0) / 4;
       // far from MindAR: one wild MindAR guess must not make the mural jump, so only give in when it
       // insists for several frames in a row; until then just follow the wall
@@ -169,7 +191,8 @@ export class FlowLock {
         }
       }
     }
-    this.C = (raw && this.est && solve4(raw, this.est)) || I3();
+    this.lastRaw = raw;
+    this.C = (rawIn && this.est && solve4(rawIn, this.est)) || I3();
     this.quad = this.est;
     this._push();
 
@@ -182,8 +205,9 @@ export class FlowLock {
       this.n = n; this.stats.pts = n; this.hasPrev = true; this.stats.frames++; mark('detect');
       return;
     }
-    const roi = raw ? (() => {
-      const g = raw.map(([x, y]) => apply(Ni, x, y));
+    const roiQ = this.est || raw;
+    const roi = roiQ ? (() => {
+      const g = roiQ.map(([x, y]) => apply(Ni, x, y));
       const xs = g.map(p => p[0]), ys = g.map(p => p[1]);
       const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
       const rx = (Math.max(...xs) - Math.min(...xs)) * 0.9, ry = (Math.max(...ys) - Math.min(...ys)) * 0.9;
