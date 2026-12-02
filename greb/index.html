@@ -148,6 +148,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { FlowLock, solve4 } from './flowlock.js';
+import { PhotoCheck } from './photocheck.js';
 
 // ---- wall geometry: target.jpg is 576 x 560 px; 1 target unit = full target width, origin = center, y up ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -273,7 +274,14 @@ wallTex.colorSpace = THREE.NoColorSpace;
 
 // flow lock (../flowlock.js): the wall follows its own frame-to-frame motion, MindAR only steers it slowly.
 // ?noflow = MindAR pose only, ?pull=0.2 = how fast MindAR's averaged guess steers it
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2) });
+// photo check (../photocheck.js): the camera picture is compared with the wall photos every frame, so the wall
+// sits exactly on them and the scratch layer hides when it's not the wall (pavement). ?nocheck = off
+const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg', 'target_night.jpg'].map(async u => {
+  const i = new Image(); i.src = u; await i.decode(); return i; }));
+// photo px (2x target.jpg, y down) -> unit square of the scratch surface (sX0..sX1 x sY0..sY1, target units, y up)
+const sCx = sX0 + sW / 2, sCy = sY0 + sH / 2;
+const surfA = [1 / (2 * TARGET_W * sW), 0, (-0.5 - sCx) / sW, 0, -1 / (2 * TARGET_W * sH), (TH / 2 - sCy) / sH, 0, 0, 1];
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
 lock.uniform.value = new THREE.Matrix3();
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
@@ -282,28 +290,33 @@ const mat = new THREE.ShaderMaterial({
     mask: { value: maskTex }, wallMask: { value: wallMaskTex }, atlasA: { value: atlasA }, atlasB: { value: atlasB }, wall: { value: wallTex },
     frame: { value: 0 }, fade: { value: 0 }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) },
     surf: { value: new THREE.Vector4(sX0, sY0, sW, sH) }, mural: { value: new THREE.Vector3(mX0, mY0, mSize) },
-    th: { value: TH }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) }, corr: lock.uniform,
+    th: { value: TH }, glitch: { value: 0 }, gtime: { value: 0 }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) }, corr: lock.uniform,
   },
   vertexShader: `uniform mat3 corr; varying vec2 vUv;
     void main(){ vUv = uv; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.);
       vec3 q = corr * vec3(p.xy, p.w); gl_Position = vec4(q.xy, 0.0, q.z); }`,
   fragmentShader: `
-    uniform sampler2D mask, wallMask, atlasA, atlasB, wall; uniform float frame, fade, th; uniform vec3 key, mural;
+    uniform sampler2D mask, wallMask, atlasA, atlasB, wall; uniform float frame, fade, th, glitch, gtime; uniform vec3 key, mural;
     uniform vec4 surf; uniform vec2 texel; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
       return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+1.), f.x), f.y); }
     void main(){
-      float m = texture2D(mask, vUv).r;
+      // glitch while the photo check has lost the wall for a moment (same as the main page): bands of the wall
+      // slide sideways, blocks drop out, scanlines flicker
+      vec2 V = vUv; float t = floor(gtime * 18.0), band = floor(vUv.y * 40.0);
+      float hit = step(1.0 - glitch * 0.7, hash(vec2(band, t)));
+      V.x += hit * (hash(vec2(band, t + 7.0)) - 0.5) * 0.08 * glitch;
+      float m = texture2D(mask, V).r;
       if (m < 0.02) discard;                                  // untouched wall: show the camera as is
-      vec2 P = surf.xy + vUv * surf.zw;                       // position on the wall, target units
+      vec2 P = surf.xy + V * surf.zw;                       // position on the wall, target units
       // torn, irregular paint edge
-      float n = noise(vUv * vec2(260., 260. * surf.w / surf.z)) * 0.6 + noise(vUv * 900.) * 0.4;
+      float n = noise(V * vec2(260., 260. * surf.w / surf.z)) * 0.6 + noise(V * 900.) * 0.4;
       float e = m + (n - 0.5) * 0.32;
       float reveal = smoothstep(0.50, 0.56, e);
       float lip = smoothstep(0.26, 0.34, e) * (1. - reveal);  // ring of lifted paint around the hole
       // what was under the paint: the old mural on its grey wall
-      vec3 old = key + (hash(floor(vUv * 700.)) - 0.5) * 0.035;
+      vec3 old = key + (hash(floor(V * 700.)) - 0.5) * 0.035;
       vec2 mu = (P - mural.xy) / mural.z;
       if (mu.x > 0. && mu.x < 1. && mu.y > 0. && mu.y < 1.) {
         float f = frame; bool second = f >= ${PER_ATLAS}.0; if (second) f -= ${PER_ATLAS}.0;
@@ -312,7 +325,7 @@ const mat = new THREE.ShaderMaterial({
         old = (second ? texture2D(atlasB, uv) : texture2D(atlasA, uv)).rgb;
       }
       // the hole sits a bit deeper than the paint: shadow along its upper-left edge
-      float mUL = texture2D(mask, vUv + vec2(-texel.x, texel.y) * 5.).r;
+      float mUL = texture2D(mask, V + vec2(-texel.x, texel.y) * 5.).r;
       float shade = mix(0.55, 1.0, smoothstep(0.50, 0.85, min(m, mUL + 0.15)));
       old *= shade;
       // current paint colour for the lifted edge, from the wall photo (brighter, it catches light)
@@ -320,7 +333,11 @@ const mat = new THREE.ShaderMaterial({
       vec3 paint = texture2D(wall, wu).rgb;
       vec3 lipCol = min(vec3(1.), paint * 1.18 + 0.10);
       vec3 col = mix(lipCol, old, reveal);
-      float a = max(reveal, lip * 0.85) * fade * texture2D(wallMask, vUv).r;   // nothing outside the building
+      float a = max(reveal, lip * 0.85) * fade * texture2D(wallMask, V).r;   // nothing outside the building
+      float gb = 1.0 - step(1.0 - glitch * 0.25, hash(floor(vUv * vec2(12.0, 18.0)) + t));
+      col = mix(col, vec3(col.b, col.g, col.r), hit * glitch);                   // colour swap on shifted bands
+      col *= 1.0 - glitch * 0.25 * step(0.5, fract(vUv.y * 160.0 + gtime * 3.0));
+      a *= gb;
       gl_FragColor = vec4(col, a);
     }`,
 });
@@ -390,6 +407,7 @@ window.__toScreen = (x, y) => {
   const r = renderer.domElement.getBoundingClientRect();
   return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
 };
+window.__scratchTest = () => { mctx.fillStyle = '#fff'; mctx.fillRect(MW * .15, MH * .35, MW * .7, MH * .35); maskTex.needsUpdate = true; };   // test hook: scratch a big strip
 window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] > 128; return s / (MW * MH); };
 
 document.getElementById('go').onclick = async () => {
@@ -410,7 +428,14 @@ document.getElementById('go').onclick = async () => {
                                                   width: mindar.video.style.width, height: mindar.video.style.height });
     mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
-    f.value += ((visible ? 1 : 0) - f.value) * 0.15;
+    // with the photo check, the wall shows only while the check confirms it (not on pavement that fooled MindAR)
+    const on = visible && (!flowOn || !lock.check || !!lock.quad);
+    window.__shown = on;
+    f.value += ((on ? 1 : 0) - f.value) * 0.15;
+    const unsure = on && lock.check && lock.unseen ? Math.min(1, 0.35 + lock.unseen * 0.12) : 0;
+    const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
+    const gl = mat.uniforms.glitch; gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
+    mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     renderer.render(scene, camera);
     if (recording) compose();
   });
@@ -474,6 +499,7 @@ function feedFlowLock(frameCanvas) {
   const raw = rawQuad();
   // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
+  const ai = anchors.findIndex(a => a.group.visible); if (ai >= 0) lock.which = ai;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
   // test hook (tools/footagetest.js): where the mural square is drawn on screen (NDC)

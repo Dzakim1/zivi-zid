@@ -51,7 +51,10 @@ export function solve4(src, dst) {
 }
 
 export class FlowLock {
-  constructor({ pull = 0.2, snap = 0.25, hold = 15 } = {}) {
+  constructor({ pull = 0.2, snap = 0.25, hold = 15, check = null } = {}) {
+    this.check = check;               // PhotoCheck (photocheck.js): pins the mural to the wall photo, hides it off the wall
+    this.which = 0;                   // marker in use (0 day, 1 night, 2.. close-up pieces of the day photo)
+    this.unseen = 0;                  // frames since the photo check last found the wall
     this.hold = hold;                 // max frames to keep following the wall on flow alone while MindAR has lost it
     // how much of the gap to MindAR's guess is closed per frame. Right after the wall is found this starts at
     // 1/2, 1/3, 1/4 ... (= a plain average of MindAR's guesses so far), and settles at `pull`.
@@ -67,6 +70,10 @@ export class FlowLock {
     this.stats = { pts: 0, inliers: 0, flowOk: false, frames: 0, snaps: 0 };
   }
 
+  // frames the mural may stay up after the photo check missed: blur / someone walking past keeps a few squares
+  // matching -> 6 frames; nothing matched at all -> we're probably off the wall (tilt test 2 Dec: up to 88 px
+  // wrong for 6 frames) -> 2
+  grace() { return this.check && this.check.stats.found > 0 ? 6 : 2; }
   reset() { this.k = 0; this.est = null; this.C = I3(); this.quad = null; this._push(); }
 
   _alloc(w, h) {
@@ -158,7 +165,7 @@ export class FlowLock {
         if (Hn && sane(this.est, this.est.map(([x, y]) => apply(Hn, x, y)))) this.est = this.est.map(([x, y]) => apply(Hn, x, y));
       } else { this.est = null; this.k = 0; this.lost = 0; }
     }
-    else if (!this.est) { this.est = raw.map(p => p.slice()); this.k = 0; }
+    else if (!this.est) { this.est = raw.map(p => p.slice()); this.k = 0; this.verified = false; }
     else {
       this.lost = 0;
       const size = Math.hypot(raw[2][0] - raw[0][0], raw[2][1] - raw[0][1]);
@@ -172,7 +179,7 @@ export class FlowLock {
       // far from MindAR: one wild MindAR guess must not make the mural jump, so only give in when it
       // insists for several frames in a row; until then just follow the wall
       if (!(off < this.snap * size)) {
-        if (++this.disagree >= 4) { this.est = raw.map(p => p.slice()); this.stats.snaps++; this.k = 0; this.disagree = 0; }
+        if (++this.disagree >= 4) { this.est = raw.map(p => p.slice()); this.stats.snaps++; this.k = 0; this.disagree = 0; this.verified = false; }
         else this.est = moved;
       }
       else {
@@ -191,9 +198,21 @@ export class FlowLock {
         }
       }
     }
+    // photo check: move the mural to where the wall photo really is in this picture. If the photo can't be
+    // found for ~1/3 s, we are not looking at the wall (pavement, sky, someone's coat): drop the mural.
+    let checked = !this.check;
+    if (this.check && this.est) {
+      const fixed = this.check.run(J, this.cur, this.est, N, Ni, this.which);
+      mark('check');
+      if (fixed) { this.est = fixed; this.unseen = 0; checked = true; this.verified = true; }
+      else if (++this.unseen > 10) { this.est = null; this.k = 0; this.unseen = 0; }
+      this.stats.check = this.check.stats;
+    }
     this.lastRaw = raw;
     this.C = (rawIn && this.est && solve4(rawIn, this.est)) || I3();
-    this.quad = this.est;
+    // shown only while the photo check keeps finding the wall (a few frames of grace for blur / passers-by)
+    // and never before the check has confirmed it once: a fresh MindAR guess can be far off (2 Dec footage)
+    this.quad = this.est && (!this.check || (this.verified && (checked || this.unseen <= this.grace()))) ? this.est : null;
     this._push();
 
     // next step: reuse the good points while there are plenty, otherwise search new corners on and around the wall

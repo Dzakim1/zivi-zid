@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mural before Kural</title>
+<script>
+// The wall marker (targets.mind, ~4 MB) starts downloading the moment the page opens, while people look at the
+// start screen. Before, MindAR only fetched it after "Gledaj mural": on 4G that was ~4 s of camera with no mural
+// (2 Dec on site: "secka dok se ne otvori"). __mind.p = Blob (or null on error), __mind.pct = 0..100 for the button.
+window.__mind = { pct: 0 };
+if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async () => {
+  try {
+    const r = await fetch('targets.mind'); if (!r.ok) return null;
+    const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+               if (total) window.__mind.pct = Math.min(99, Math.round(got / total * 100)); }
+    window.__mind.pct = 100; return new Blob(parts);
+  } catch (e) { return null; }
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -194,6 +209,7 @@
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 import { FlowLock, solve4 } from './flowlock.js';
+import { PhotoCheck } from './photocheck.js';
 
 // ---- placement of the mural on the wall photo (target.jpg is 576 x 560 px) ----
 const TARGET_W = 576, TARGET_H = 560;
@@ -202,6 +218,7 @@ const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ c
 const KEY = [53, 53, 53];                                    // grey background of the mural animation (mural 3.mp4)
 const Q = new URLSearchParams(location.search);
 const debug = Q.has('debug');
+const forceGlitch = Q.has('glitch') ? +Q.get('glitch') : null;    // test: fixed glitch strength
 
 const hint = document.getElementById('hint');
 
@@ -242,32 +259,60 @@ for (const t of atlas) {
 }
 // flow lock (flowlock.js): mural follows the wall's own frame-to-frame motion, MindAR only steers it slowly.
 // ?noflow = MindAR pose only (old behaviour), ?pull=0.2 = how fast MindAR's averaged guess steers it
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40) });
+// photo check (photocheck.js): the wall photos the camera picture is compared with, every frame. ?nocheck = off
+const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg', 'target_night.jpg'].map(async u => {
+  const i = new Image(); i.src = u; await i.decode(); return i; }));
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40),
+                            check: wallPhotos && new PhotoCheck(wallPhotos, MURAL) });
 lock.uniform.value = new THREE.Matrix3();
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   uniforms: { atlasA: { value: atlas[0] }, atlasB: { value: atlas[1] }, frame: { value: 0 },
-              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, hq: { value: new THREE.Matrix3() } },
+              key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, hq: { value: new THREE.Matrix3() },
+              glitch: { value: 0 }, gtime: { value: 0 } },
   depthTest: false,
   // The mural is drawn straight onto the screen where the flow lock says the wall is: hq maps the unit square
   // (mural corners) to screen NDC. It no longer hangs on MindAR's anchor, so it stays on the wall while MindAR
   // has lost it (only part of the wall in view, someone walking past) - seen in footage 2 Dec: lost 69% of frames.
   vertexShader: `uniform mat3 hq; varying vec2 vUv;
     void main(){ vUv = uv; vec3 q = hq * vec3(position.xy, 1.0); gl_Position = vec4(q.xy, 0.0, q.z); }`,
+  // glitch (0..1): digital break-up while the tracking is unsure (photo check lost the wall for a moment) and when
+  // the mural appears / disappears, so a wobble reads as an effect, not a bug (his idea, 2 Dec). Bands of the
+  // picture shift sideways, red/blue split apart, blocks drop out, scanlines flicker. ?glitch=0.6 forces it.
   fragmentShader: `
-    uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade; varying vec2 vUv;
-    void main(){
+    uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade;
+    uniform float glitch, gtime; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    vec4 px(vec2 p){
       float f = frame;
       bool second = f >= ${PER_ATLAS}.0;
       if (second) f -= ${PER_ATLAS}.0;
       vec2 cell = vec2(mod(f, ${GRID}.0), floor(f / ${GRID}.0));
-      vec2 inCell = clamp(vec2(vUv.x, 1.0 - vUv.y), 0.002, 0.998);   // stay off the cell edges
+      vec2 inCell = clamp(vec2(p.x, 1.0 - p.y), 0.002, 0.998);   // stay off the cell edges
       vec2 uv = (cell + inCell) / ${GRID}.0;
       vec4 c = second ? texture2D(atlasB, uv) : texture2D(atlasA, uv);
-      float d = distance(c.rgb, key);
-      float a = smoothstep(0.05, 0.11, d) * fade;
-      gl_FragColor = vec4(c.rgb, a);
+      return vec4(c.rgb, smoothstep(0.05, 0.11, distance(c.rgb, key)));
+    }
+    void main(){
+      vec2 p = vUv;
+      float g = glitch, t = floor(gtime * 18.0);              // new pattern ~18x a second
+      vec4 c;
+      if (g > 0.001) {
+        float band = floor(p.y * 28.0), hit = step(1.0 - g * 0.7, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.18 * g;              // band slides sideways
+        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.06 * g;   // whole picture hops
+        float s = 0.012 * g + hit * 0.02 * g;                                   // red / blue split
+        vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
+        c = vec4(r.r, m.g, b.b, max(m.a, max(r.a, b.a) * 0.8));
+        vec2 blk = floor(vUv * vec2(9.0, 14.0));
+        c.a *= 1.0 - step(1.0 - g * 0.25, h(blk + t));                         // blocks drop out
+        float hot = step(1.0 - g * 0.12, h(blk * 1.7 + t + 1.0));               // a few blocks flash solid
+        c.rgb = mix(c.rgb, vec3(h(blk + t) > 0.5 ? 1.0 : 0.0, 0.9, 1.0) * c.a, hot * 0.7);
+        c.rgb *= 1.0 - g * 0.25 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));  // scanlines
+        if (p.x < 0.0 || p.x > 1.0) c.a = 0.0;
+      } else c = px(p);
+      gl_FragColor = vec4(c.rgb, c.a * fade);
     }`,
 });
 // invisible stand-ins on MindAR's anchors: only used to read where MindAR puts the mural corners (rawQuad)
@@ -307,11 +352,32 @@ let visible = false;
 const refresh = () => { visible = anchors.some(a => a.visible); };
 for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
 
+let starting = false;
 document.getElementById('go').onclick = async () => {
-  document.getElementById('start').style.display = 'none';
+  if (starting) return; starting = true;
+  // marker still downloading (clicked very fast / slow network): stay on the start screen and show progress on
+  // the button instead of a camera picture where nothing happens
+  if (window.__mind.p) {
+    const label = document.querySelector('#go .t'), was = label.textContent;
+    const tick = setInterval(() => { label.textContent = `Učitavam zid… ${window.__mind.pct}%`; }, 100);
+    const blob = await window.__mind.p;
+    clearInterval(tick); label.textContent = was;
+    if (blob) mindar.imageTargetSrc = URL.createObjectURL(blob);
+  }
+  // the start screen stays up until the camera is really running, then fades: on iPhone the camera needs ~0.5 s
+  // to deliver its first picture and that was a black flash (2 Dec recordings)
+  const startEl = document.getElementById('start'), goLabel = document.querySelector('#go .t');
+  goLabel.textContent = 'Pokrećem kameru…';
   askForSharperCamera();
   window.stat && stat('klik-gledaj-mural', 'Klik: Gledaj mural');
-  try { await mindar.start(); } catch (e) { window.stat && stat('kamera-greska', 'Kamera nije pokrenuta'); throw e; }
+  try { await mindar.start(); } catch (e) {
+    window.stat && stat('kamera-greska', 'Kamera nije pokrenuta');
+    goLabel.textContent = 'Kamera nije dozvoljena'; starting = false; throw e;
+  }
+  const vidEl = mindar.video;
+  if (vidEl.readyState < 2) await new Promise(r => vidEl.addEventListener('loadeddata', r, { once: true }));
+  startEl.style.transition = 'opacity .35s ease'; startEl.style.opacity = '0'; startEl.style.pointerEvents = 'none';
+  setTimeout(() => { startEl.style.display = 'none'; }, 400);
   if (!Q.has('live')) syncCameraToTracking();   // ?live = old behaviour (live video, mural lags behind)
   if (Q.has('marker')) {                          // test: ?marker=1 uses only the night photo, ?marker=0 only the day photo
     const ctrl = mindar.controller, only = +Q.get('marker');
@@ -326,6 +392,14 @@ document.getElementById('go').onclick = async () => {
     mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
     f.value += ((shown ? 1 : 0) - f.value) * 0.15;
+    // glitch: photo check missing the wall (unseen frames) -> rising break-up; appearing -> glitches in;
+    // disappearing -> glitches out
+    const unsure = shown && lock.check ? Math.min(1, lock.unseen ? 0.35 + lock.unseen * 0.12 : 0) : 0;
+    const edge = shown ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0);
+    const want = forceGlitch ?? Math.max(unsure, edge), gl = mat.uniforms.glitch;
+    gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
+    mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
+    window.__glitch = gl.value;
     renderer.render(scene, camera);
     if (recording) compose();   // must run right after render, while the WebGL frame is still there
     if (window.__probe) window.__probe();   // test hook
@@ -396,6 +470,7 @@ function feedFlowLock(frameCanvas) {
   if (!flowOn) { window.__muralQuad = window.__rawQuad = raw; placeOverlay(raw); return; }
   // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
+  const ai = anchors.findIndex(a => a.group.visible); if (ai >= 0) lock.which = ai;
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
   window.__muralQuad = lock.quad; window.__rawQuad = raw;

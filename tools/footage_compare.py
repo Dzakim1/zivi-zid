@@ -14,7 +14,7 @@ def err(e, q):
     return (drawn[on] - truth[on]).mean(0) if on.sum() >= 4 else None
 if __name__ == '__main__':
     for path in sys.argv[2:]:
-        L = json.load(open(path)); E, lost, seen, steps, prev = [], 0, 0, [], None
+        L = json.load(open(path)); E, lost, seen, steps, prev, F = [], 0, 0, [], None, []
         lastf, skip = -1, 0
         for e in L:
             # the test video loops: the jump from its last frame back to the first is a cut that never happens on
@@ -30,6 +30,14 @@ if __name__ == '__main__':
             E.append(np.hypot(*d))
             if prev is not None: steps.append(np.hypot(*(d - prev)))
             prev = d
+            F.append((e['f'], d))
         E, steps = np.array(E), np.array(steps)
-        print(f"{path.replace(chr(92), '/').split('/')[-1]:30s} lost {100*lost/max(seen,1):4.0f}% of {seen} | off med {np.median(E):5.1f} p90 {np.percentile(E,90):5.1f} max {E.max():6.1f}"
-              f" | wobble med {np.median(steps):4.1f} p90 {np.percentile(steps,90):4.1f} | jumps>10 {(steps>10).sum()}")
+        # swim: how far the mural slides over the wall within ~1 s of video (30 frames), same pass only
+        sw = []
+        for i in range(len(F)):
+            for j in range(i + 1, min(i + 60, len(F))):
+                df = F[j][0] - F[i][0]
+                if df < 0: break
+                if 28 <= df <= 32: sw.append(np.hypot(*(F[j][1] - F[i][1]))); break
+        print(f"{path.replace(chr(92), '/').split('/')[-1]:22s} lost {100*lost/max(seen,1):4.0f}% of {seen} | off med {np.median(E):5.1f} p90 {np.percentile(E,90):5.1f} max {E.max():6.1f}"
+              f" | wobble med {np.median(steps):4.1f} p90 {np.percentile(steps,90):4.1f} | swim/s med {np.median(sw):4.1f} p90 {np.percentile(sw,90):4.1f} | jumps>10 {(steps>10).sum()}")

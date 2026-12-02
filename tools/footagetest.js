@@ -35,6 +35,7 @@ while (performance.now() - t1 < SECONDS * 1000) {
            q: window.__muralQuad, raw: window.__rawQuad || null,
            box: [parseFloat(st.left) || 0, parseFloat(st.top) || 0, parseFloat(st.width), parseFloat(st.height)],
            cw: cont.clientWidth, ch: cont.clientHeight, camW: cam.width,
+           chk: window.__lock && window.__lock.stats.check && { ...window.__lock.stats.check }, unseen: window.__lock && window.__lock.unseen,
            inl: window.__lock && window.__lock.stats.inliers, pts: window.__lock && window.__lock.stats.pts, fok: window.__lock && window.__lock.stats.flowOk });
 }
 if (QS.has('shot')) return 'SHOT';
