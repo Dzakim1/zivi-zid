@@ -14,6 +14,7 @@
 //   lock.quad    -> the 4 corners where the mural is drawn now (NDC)
 //   lock.unwarp(x, y) -> NDC point on the drawn mural back to MindAR's raw frame (for raycasting touches)
 
+const UNIT4 = [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]];
 const GW = 360;                                   // width of the small grey copy we track on
 const MAX_PTS = 160;
 
@@ -51,7 +52,8 @@ export function solve4(src, dst) {
 }
 
 export class FlowLock {
-  constructor({ pull = 0.2, snap = 0.25, hold = 15, check = null } = {}) {
+  constructor({ pull = 0.2, snap = 0.25, hold = 15, check = null, smooth = 0.2, big = 6 } = {}) {
+    this.smooth = smooth; this.big = big;   // photo-check blend for small corrections; above `big` grey px: take it all
     this.check = check;               // PhotoCheck (photocheck.js): pins the mural to the wall photo, hides it off the wall
     this.which = 0;                   // marker in use (0 day, 1 night, 2.. close-up pieces of the day photo)
     this.unseen = 0;                  // frames since the photo check last found the wall
@@ -202,9 +204,29 @@ export class FlowLock {
     // found for ~1/3 s, we are not looking at the wall (pavement, sky, someone's coat): drop the mural.
     let checked = !this.check;
     if (this.check && this.est) {
-      const fixed = this.check.run(J, this.cur, this.est, N, Ni, this.which);
+      const fixed = this.check.run(J, this.cur, this.est, N, Ni, this.which, this.quick !== false && this.verified && !this.unseen && this.stats.flowOk);
       mark('check');
-      if (fixed) { this.est = fixed; this.unseen = 0; checked = true; this.verified = true; }
+      if (fixed) {
+        // The wall doesn't move, so one check result needn't be taken in full: each measurement is ~1 px noisy
+        // and on a slow phone (10 fps, 3 Dec recordings) that showed as the mural shimmering, worst at the
+        // bottom-right corner (furthest from the photo's points). Small corrections are blended in (`smooth`),
+        // a big one (first find, a real offset) is taken at once.
+        // How big the correction is is measured only where the mural is on screen: its corners are often far
+        // off screen, where tiny noise looks huge, and then every correction counted as "big" (3 Dec: that's
+        // why the bottom-right still shook 1.6 px; blending all of them took it to 0.5 px). Small (noise) ->
+        // `smooth`, growing to 1 at `big` grey px so real moves aren't left behind.
+        const sx = gw * cw / (2 * box.width), sy = gh * ch / (2 * box.height);
+        const He = solve4(UNIT4, this.est), Hf = solve4(UNIT4, fixed);
+        let d = 0, n = 0;
+        if (He && Hf) for (let u = -.5; u <= .5; u += .125) for (let v = -.5; v <= .5; v += .125) {
+          const [ex, ey] = apply(He, u, v); if (ex < -1 || ex > 1 || ey < -1 || ey > 1) continue;
+          const [fx, fy] = apply(Hf, u, v); d += Math.hypot((fx - ex) * sx, (fy - ey) * sy); n++;
+        }
+        d = n ? d / n : this.big;
+        const a = !this.verified ? 1 : Math.min(1, this.smooth + (1 - this.smooth) * Math.max(0, (d - 0.7) / (this.big - 0.7)));
+        this.est = this.est.map((p, i) => [p[0] + (fixed[i][0] - p[0]) * a, p[1] + (fixed[i][1] - p[1]) * a]);
+        this.unseen = 0; checked = true; this.verified = true;
+      }
       else if (++this.unseen > 10) { this.est = null; this.k = 0; this.unseen = 0; }
       this.stats.check = this.check.stats;
     }

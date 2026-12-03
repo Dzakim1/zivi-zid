@@ -5,7 +5,7 @@ const QS = new URLSearchParams(location.search);
 // rate: the phone analyses ~every camera frame (~30/s, measured in his screen recordings); headless Chrome only
 // ~11/s, so play the footage slower to give the tracker the same motion per analysed frame as on the phone
 const NAME = QS.get('footage') || 'day1', RATE = +(QS.get('rate') || 1), SECONDS = +(QS.get('secs') || 34);
-for (let i = 0; i < 40 && document.getElementById('go').disabled; i++) await new Promise(r => setTimeout(r, 250));
+for (let i = 0; i < 200 && (document.getElementById('go')?.disabled ?? true); i++) await new Promise(r => setTimeout(r, 250));
 const v = document.createElement('video'); v.preservesPitch = false; v.src = 'tools/footage/' + NAME + '.mp4'; v.muted = true; v.loop = true; v.playsInline = true;
 await new Promise(r => v.addEventListener('loadeddata', r, { once: true }));
 const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const g = c.getContext('2d');

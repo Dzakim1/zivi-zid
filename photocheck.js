@@ -92,14 +92,16 @@ export class PhotoCheck {
 
   // grey: jsfeat pyramid of the camera copy; est: mural corners (NDC); N/Ni: grey px <-> NDC; which: 0 day, 1 night
   // returns corrected mural corners (NDC) or null when the wall photo can't be found
-  run(J, grey, est, N, Ni, which = 0) {
+  // quick: the wall was found last frame and the flow held -> the estimate is within ~2 px, so try the fine pass
+  // alone first (about half the work, matters on slow phones: 10 fps on an older iPhone, 3 Dec)
+  run(J, grey, est, N, Ni, which = 0, quick = false) {
     const P = this.photos[which === 1 ? 1 : 0] || this.photos[0];
     const Hu = this._solve4(UNIT, est); if (!Hu) return null;
     let H = mul(Ni, mul(Hu, this.A));                 // photo px -> grey px
     // two passes: half-size picture first (finds the wall up to ~16 px off), then full size for precision.
     // If the half-size pass misses (fast swing: the flow lost a frame, the wall is 30+ px away - tilt test
     // 2 Dec), try once more from the quarter-size picture (up to ~32 px off) before giving up.
-    const plans = [[[1, 8], [0, 4]], [[2, 8], [1, 4], [0, 4]]];
+    const plans = [...(quick ? [[[0, 4]]] : []), [[1, 8], [0, 4]], [[2, 8], [1, 4], [0, 4]]];
     let ok = false;
     for (const plan of plans) {
       let G = H; ok = true;

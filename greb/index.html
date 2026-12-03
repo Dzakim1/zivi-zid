@@ -281,8 +281,8 @@ const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg
 // photo px (2x target.jpg, y down) -> unit square of the scratch surface (sX0..sX1 x sY0..sY1, target units, y up)
 const sCx = sX0 + sW / 2, sCy = sY0 + sH / 2;
 const surfA = [1 / (2 * TARGET_W * sW), 0, (-0.5 - sCx) / sW, 0, -1 / (2 * TARGET_W * sH), (TH / 2 - sCy) / sH, 0, 0, 1];
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
-lock.uniform.value = new THREE.Matrix3();
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
+lock.uniform.value = new THREE.Matrix3(); lock.quick = !Q.has('noquick');   // ?noquick = always full photo check
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, depthTest: false,

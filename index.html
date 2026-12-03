@@ -262,9 +262,9 @@ for (const t of atlas) {
 // photo check (photocheck.js): the wall photos the camera picture is compared with, every frame. ?nocheck = off
 const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg', 'target_night.jpg'].map(async u => {
   const i = new Image(); i.src = u; await i.decode(); return i; }));
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40),
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6),
                             check: wallPhotos && new PhotoCheck(wallPhotos, MURAL) });
-lock.uniform.value = new THREE.Matrix3();
+lock.uniform.value = new THREE.Matrix3(); lock.quick = !Q.has('noquick');   // ?noquick = always full photo check
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
