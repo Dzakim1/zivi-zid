@@ -288,10 +288,10 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     }
     if (SV === 1 && figY !== null && keyFrame(Math.floor(now / 20) % 121, Math.min(1600, Math.round(fig * dpr)), 1)) {
       // his note 4 Dec: the puppet strings and the scissors pass in front of the tape, the hands stay behind it
-      // and everything below stays behind KURAL: only the thin parts, only inside the tape, right half
-      const th = s2 * .5, tw = W * 1.15;
-      g.save(); g.translate(W / 2, y2 - s2 * .38); g.rotate(-.05);
-      g.beginPath(); g.rect(W * .07, -th / 2 - 1, tw, th + 2); g.rotate(.05); g.translate(-W / 2, -(y2 - s2 * .38)); g.clip();
+      // strings run in front the whole way (no break at the tape edge), down to where KURAL starts: the figures
+      // below stay behind KURAL. Above the tape this redraws the same pixels, so it changes nothing there.
+      const kTop = y2 - s2 * .38 + s2 * .25 + s2 * .5 * .75;
+      g.save(); g.beginPath(); g.rect(0, 0, W, kTop); g.clip();
       g.globalAlpha = ease((now - 350) / 600); g.drawImage(glc, (W - fig) / 2, figY, fig, fig); g.restore();
     }
     if (!SV) word('KURAL', y3, s3, true, (now - 240) / 700);
