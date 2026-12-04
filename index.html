@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="sr">
+<html lang="sr" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate"><!-- no "Translate page?" bar over the camera (4 Dec recording) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mural before Kural</title>
 <script>
@@ -253,7 +254,10 @@ const MURAL = await fetch('placement.json').then(r => r.json()).catch(() => ({ c
 const KEY = [53, 53, 53];                                    // grey background of the mural animation (mural 3.mp4)
 const Q = new URLSearchParams(location.search);
 const debug = Q.has('debug');
-const forceGlitch = Q.has('glitch') ? +Q.get('glitch') : null;    // test: fixed glitch strength
+const forceGlitch = Q.has('glitch') ? +Q.get('glitch') : null;
+const GSTYLE = Math.max(0, Math.min(10, Math.round(+(Q.get('gstyle') ?? 10)) || 0));
+const SLIP = +(Q.get('slip') ?? 3);   // grey px of photo-check correction that counts as a slide (glitch)
+const forceVar = Q.has('gvar') ? +Q.get('gvar') : null;   // style 10: force one of its 3 looks   // glitch look, see the shader    // test: fixed glitch strength
 
 const hint = document.getElementById('hint');
 
@@ -305,7 +309,7 @@ const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   uniforms: { atlasA: { value: atlas[0] }, atlasB: { value: atlas[1] }, frame: { value: 0 },
               key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) }, fade: { value: 0 }, hq: { value: new THREE.Matrix3() },
-              glitch: { value: 0 }, gtime: { value: 0 } },
+              glitch: { value: 0 }, gtime: { value: 0 }, gvar: { value: 0 } },
   depthTest: false,
   // The mural is drawn straight onto the screen where the flow lock says the wall is: hq maps the unit square
   // (mural corners) to screen NDC. It no longer hangs on MindAR's anchor, so it stays on the wall while MindAR
@@ -316,8 +320,9 @@ const mat = new THREE.ShaderMaterial({
   // the mural appears / disappears, so a wobble reads as an effect, not a bug (his idea, 2 Dec). Bands of the
   // picture shift sideways, red/blue split apart, blocks drop out, scanlines flicker. ?glitch=0.6 forces it.
   fragmentShader: `
+    #define GSTYLE ${GSTYLE}
     uniform sampler2D atlasA, atlasB; uniform float frame; uniform vec3 key; uniform float fade;
-    uniform float glitch, gtime; varying vec2 vUv;
+    uniform float glitch, gtime, gvar; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     vec4 px(vec2 p){
       float f = frame;
@@ -334,17 +339,100 @@ const mat = new THREE.ShaderMaterial({
       float g = glitch, t = floor(gtime * 18.0);              // new pattern ~18x a second
       vec4 c;
       if (g > 0.001) {
+        vec2 blk = floor(vUv * vec2(9.0, 14.0));
+#if GSTYLE == 0
+        // 0 "colour": bands slide, red/blue split, blocks drop out / flash, scanlines (2 Dec)
         float band = floor(p.y * 28.0), hit = step(1.0 - g * 0.7, h(vec2(band, t)));
-        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.18 * g;              // band slides sideways
-        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.06 * g;   // whole picture hops
-        float s = 0.012 * g + hit * 0.02 * g;                                   // red / blue split
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.18 * g;
+        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.06 * g;
+        float s = 0.012 * g + hit * 0.02 * g;
         vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
         c = vec4(r.r, m.g, b.b, max(m.a, max(r.a, b.a) * 0.8));
-        vec2 blk = floor(vUv * vec2(9.0, 14.0));
-        c.a *= 1.0 - step(1.0 - g * 0.25, h(blk + t));                         // blocks drop out
-        float hot = step(1.0 - g * 0.12, h(blk * 1.7 + t + 1.0));               // a few blocks flash solid
+        c.a *= 1.0 - step(1.0 - g * 0.25, h(blk + t));
+        float hot = step(1.0 - g * 0.12, h(blk * 1.7 + t + 1.0));
         c.rgb = mix(c.rgb, vec3(h(blk + t) > 0.5 ? 1.0 : 0.0, 0.9, 1.0) * c.a, hot * 0.7);
-        c.rgb *= 1.0 - g * 0.25 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));  // scanlines
+        c.rgb *= 1.0 - g * 0.25 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));
+#elif GSTYLE == 1
+        // 1 "slice": only thin horizontal bands slide sideways, colours untouched
+        float band = floor(p.y * 48.0), hit = step(1.0 - g * 0.5, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.09 * g;
+        c = px(p);
+#elif GSTYLE == 2
+        // 2 "tear": one or two wide strips tear sideways, the rest holds; faint flicker
+        float y1 = h(vec2(t, 1.0)), y2 = h(vec2(t, 2.0)), w = 0.03 + 0.07 * h(vec2(t, 4.0));
+        float in1 = step(abs(p.y - y1), w), in2 = step(abs(p.y - y2), w * 0.5) * step(0.3, g);
+        float d1 = sign(h(vec2(t, 6.0)) - 0.5) * (0.06 + 0.1 * h(vec2(t, 9.0))), d2 = sign(h(vec2(t, 8.0)) - 0.5) * 0.06;
+        p.x += (in1 * d1 + in2 * d2) * g;
+        c = px(p);
+        c.rgb *= 1.0 - (in1 + in2) * 0.12 * g;
+#elif GSTYLE == 3
+        // 3 "mosaic": random squares turn into big pixels for a moment
+        float on = step(1.0 - g * 0.45, h(blk + t));
+        float q = mix(1.0, 40.0, on);
+        vec2 pq = on > 0.5 ? (floor(p * q) + 0.5) / q : p;
+        c = px(pq);
+#elif GSTYLE == 4
+        // 4 "echo": a faint second copy jumps beside the mural (double image), slight shift of the main
+        vec2 o = normalize(vec2(h(vec2(t, 1.0)), h(vec2(t, 2.0))) - 0.5 + 1e-3) * (0.05 + 0.07 * h(vec2(t, 3.0))) * g;
+        vec4 m = px(p + o * 0.15), e1 = px(p + o), e2 = px(p - o * 0.7);
+        float ea = max(e1.a, e2.a * 0.7) * (0.45 + 0.3 * g);
+        vec3 ec = e1.a >= e2.a ? e1.rgb : e2.rgb;
+        c = vec4(mix(ec, m.rgb, m.a), m.a + ea * (1.0 - m.a));
+#elif GSTYLE == 5
+        // 5 "dropout": squares of the mural blink out (signal loss), thin bands slide a little
+        float band = floor(p.y * 40.0), hit = step(1.0 - g * 0.35, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.05 * g;
+        c = px(p);
+        c.a *= 1.0 - step(1.0 - g * 0.35, h(blk + t));
+#elif GSTYLE == 10
+        // 10 "mix" (his pick 4 Dec): each glitch burst picks one of three calm looks at random (gvar):
+        // 0 = sadasnji calmed: only thin colour edges on the outlines (the knees look), no big colour blocks
+        // 1 = C: mosaic + dropout, colour almost grey;  2 = B: mosaic + dropout, a little more colour
+        float band = floor(p.y * 28.0), hit = step(1.0 - g * 0.6, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.13 * g;
+        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.04 * g;
+        float mos = gvar > 0.5 ? 1.0 : 0.0;
+        if (mos * step(1.0 - g * 0.3, h(blk * 1.3 + t + 2.0)) > 0.5) p = (floor(p * 40.0) + 0.5) / 40.0;
+        float s = gvar < 0.5 ? 0.008 * g : 0.005 * g + hit * 0.009 * g;
+        vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
+        float mixc = gvar < 0.5 ? 0.85 : (gvar < 1.5 ? 0.3 : 0.55);
+        c = vec4(mix(m.rgb, vec3(r.r, m.g, b.b), mixc), max(m.a, max(r.a, b.a) * 0.5));
+        c.a *= 1.0 - step(1.0 - g * (gvar < 0.5 ? 0.2 : 0.3), h(blk + t));
+        c.rgb *= 1.0 - g * 0.12 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));
+#elif GSTYLE >= 7
+        // 7..9 "calm colour" (his pick 4 Dec: 0's break-up with far less colour, plus 3's mosaic and 5's dropout)
+        // 7 = 0 calmed down, 8 = 7 + mosaic + dropout, 9 = 8 with the colour fringe almost grey
+        float band = floor(p.y * 28.0), hit = step(1.0 - g * 0.6, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.14 * g;
+        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.04 * g;
+#if GSTYLE >= 8
+        float mo = step(1.0 - g * 0.3, h(blk * 1.3 + t + 2.0));      // mosaic squares
+        if (mo > 0.5) p = (floor(p * 40.0) + 0.5) / 40.0;
+#endif
+        float s = 0.005 * g + hit * 0.009 * g;
+        vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
+        vec3 split = vec3(r.r, m.g, b.b);
+#if GSTYLE == 9
+        float mixc = 0.3;
+#else
+        float mixc = 0.55;
+#endif
+        c = vec4(mix(m.rgb, split, mixc), max(m.a, max(r.a, b.a) * 0.5));
+#if GSTYLE >= 8
+        c.a *= 1.0 - step(1.0 - g * 0.3, h(blk + t));             // dropout squares
+#else
+        c.a *= 1.0 - step(1.0 - g * 0.2, h(blk + t));
+#endif
+        c.rgb *= 1.0 - g * 0.12 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));
+#else
+        // 6 "soft chroma": the slices of 1 with a hair-thin, muted red/blue edge
+        float band = floor(p.y * 48.0), hit = step(1.0 - g * 0.5, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.08 * g;
+        float s = 0.003 * g + hit * 0.004 * g;
+        vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
+        vec3 split = vec3(r.r, m.g, b.b);
+        c = vec4(mix(m.rgb, split, 0.6), max(m.a, max(r.a, b.a) * 0.6));
+#endif
         if (p.x < 0.0 || p.x > 1.0) c.a = 0.0;
       } else c = px(p);
       gl_FragColor = vec4(c.rgb, c.a * fade);
@@ -431,7 +519,13 @@ document.getElementById('go').onclick = async () => {
     // disappearing -> glitches out
     const unsure = shown && lock.check ? Math.min(1, lock.unseen ? 0.35 + lock.unseen * 0.12 : 0) : 0;
     const edge = shown ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0);
-    const want = forceGlitch ?? Math.max(unsure, edge), gl = mat.uniforms.glitch;
+    // the photo check had to move the mural (a slide the eye would catch) -> a short glitch hides the jump.
+    // Day footage 4 Dec: >3 grey px happens ~3-4 times in 20 s, the usual noise is 0.5 px. ?slip=3 threshold, ?slip=99 off
+    const slide = shown && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;
+    const want = forceGlitch ?? Math.max(unsure, edge, slide), gl = mat.uniforms.glitch;
+    if (gl.value < 0.02 && want >= 0.02) {                    // a new glitch burst: pick its look (style 10)
+      const gv = mat.uniforms.gvar; gv.value = forceVar ?? (gv.value + 1 + Math.floor(Math.random() * 2)) % 3;
+    }
     gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     window.__glitch = gl.value;

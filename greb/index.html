@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="sr">
+<html lang="sr" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate"><!-- no "Translate page?" bar over the camera (4 Dec recording) -->
 <base href="../"><!-- lives in /greb/, uses the main page's files (atlases, targets.mind, placement.json…) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mural before Kural · Greb</title>
@@ -290,13 +291,13 @@ const mat = new THREE.ShaderMaterial({
     mask: { value: maskTex }, wallMask: { value: wallMaskTex }, atlasA: { value: atlasA }, atlasB: { value: atlasB }, wall: { value: wallTex },
     frame: { value: 0 }, fade: { value: 0 }, key: { value: new THREE.Vector3(...KEY.map(v => v / 255)) },
     surf: { value: new THREE.Vector4(sX0, sY0, sW, sH) }, mural: { value: new THREE.Vector3(mX0, mY0, mSize) },
-    th: { value: TH }, glitch: { value: 0 }, gtime: { value: 0 }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) }, corr: lock.uniform,
+    th: { value: TH }, glitch: { value: 0 }, gtime: { value: 0 }, gvar: { value: 0 }, texel: { value: new THREE.Vector2(1 / MW, 1 / MH) }, corr: lock.uniform,
   },
   vertexShader: `uniform mat3 corr; varying vec2 vUv;
     void main(){ vUv = uv; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.);
       vec3 q = corr * vec3(p.xy, p.w); gl_Position = vec4(q.xy, 0.0, q.z); }`,
   fragmentShader: `
-    uniform sampler2D mask, wallMask, atlasA, atlasB, wall; uniform float frame, fade, th, glitch, gtime; uniform vec3 key, mural;
+    uniform sampler2D mask, wallMask, atlasA, atlasB, wall; uniform float frame, fade, th, glitch, gtime, gvar; uniform vec3 key, mural;
     uniform vec4 surf; uniform vec2 texel; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
@@ -307,6 +308,9 @@ const mat = new THREE.ShaderMaterial({
       vec2 V = vUv; float t = floor(gtime * 18.0), band = floor(vUv.y * 40.0);
       float hit = step(1.0 - glitch * 0.7, hash(vec2(band, t)));
       V.x += hit * (hash(vec2(band, t + 7.0)) - 0.5) * 0.08 * glitch;
+      // calm mix (4 Dec, as the main page): each burst picks a look (gvar); 1 and 2 add mosaic squares
+      if (gvar > 0.5 && step(1.0 - glitch * 0.3, hash(floor(vUv * vec2(12.0, 18.0)) * 1.3 + t + 2.0)) > 0.5)
+        V = (floor(V * 60.0) + 0.5) / 60.0;
       float m = texture2D(mask, V).r;
       if (m < 0.02) discard;                                  // untouched wall: show the camera as is
       vec2 P = surf.xy + V * surf.zw;                       // position on the wall, target units
@@ -334,9 +338,9 @@ const mat = new THREE.ShaderMaterial({
       vec3 lipCol = min(vec3(1.), paint * 1.18 + 0.10);
       vec3 col = mix(lipCol, old, reveal);
       float a = max(reveal, lip * 0.85) * fade * texture2D(wallMask, V).r;   // nothing outside the building
-      float gb = 1.0 - step(1.0 - glitch * 0.25, hash(floor(vUv * vec2(12.0, 18.0)) + t));
-      col = mix(col, vec3(col.b, col.g, col.r), hit * glitch);                   // colour swap on shifted bands
-      col *= 1.0 - glitch * 0.25 * step(0.5, fract(vUv.y * 160.0 + gtime * 3.0));
+      float gb = 1.0 - step(1.0 - glitch * (gvar < 0.5 ? 0.2 : 0.3), hash(floor(vUv * vec2(12.0, 18.0)) + t));
+      col = mix(col, vec3(col.b, col.g, col.r), hit * glitch * (gvar > 1.5 ? 0.25 : 0.08));   // faint colour on shifted bands
+      col *= 1.0 - glitch * 0.12 * step(0.5, fract(vUv.y * 160.0 + gtime * 3.0));
       a *= gb;
       gl_FragColor = vec4(col, a);
     }`,
@@ -433,8 +437,10 @@ document.getElementById('go').onclick = async () => {
     window.__shown = on;
     f.value += ((on ? 1 : 0) - f.value) * 0.15;
     const unsure = on && lock.check && lock.unseen ? Math.min(1, 0.35 + lock.unseen * 0.12) : 0;
-    const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
-    const gl = mat.uniforms.glitch; gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
+    const SLIP = +(Q.get('slip') ?? 3), slide = on && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;   // as the main page
+    const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, slide, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
+    const gl = mat.uniforms.glitch;
+    if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3; } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     renderer.render(scene, camera);
     if (recording) compose();

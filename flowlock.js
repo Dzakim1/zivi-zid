@@ -57,6 +57,7 @@ export class FlowLock {
     this.check = check;               // PhotoCheck (photocheck.js): pins the mural to the wall photo, hides it off the wall
     this.which = 0;                   // marker in use (0 day, 1 night, 2.. close-up pieces of the day photo)
     this.unseen = 0;                  // frames since the photo check last found the wall
+    this.slip = 0;                    // how far (grey px, on the mural) the photo check moved it this frame: a visible slide
     this.hold = hold;                 // max frames to keep following the wall on flow alone while MindAR has lost it
     // how much of the gap to MindAR's guess is closed per frame. Right after the wall is found this starts at
     // 1/2, 1/3, 1/4 ... (= a plain average of MindAR's guesses so far), and settles at `pull`.
@@ -202,7 +203,7 @@ export class FlowLock {
     }
     // photo check: move the mural to where the wall photo really is in this picture. If the photo can't be
     // found for ~1/3 s, we are not looking at the wall (pavement, sky, someone's coat): drop the mural.
-    let checked = !this.check;
+    let checked = !this.check; this.slip = 0;
     if (this.check && this.est) {
       const fixed = this.check.run(J, this.cur, this.est, N, Ni, this.which, this.quick !== false && this.verified && !this.unseen && this.stats.flowOk);
       mark('check');
@@ -224,6 +225,7 @@ export class FlowLock {
         }
         d = n ? d / n : this.big;
         const a = !this.verified ? 1 : Math.min(1, this.smooth + (1 - this.smooth) * Math.max(0, (d - 0.7) / (this.big - 0.7)));
+        if (this.verified) this.slip = d * a;   // the jump the eye sees (the first find is the appear glitch's job)
         this.est = this.est.map((p, i) => [p[0] + (fixed[i][0] - p[0]) * a, p[1] + (fixed[i][1] - p[1]) * a]);
         this.unseen = 0; checked = true; this.verified = true;
       }
