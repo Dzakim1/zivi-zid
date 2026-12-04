@@ -153,6 +153,8 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
 (() => {
   const cv = document.getElementById('startBg'), g = cv.getContext('2d'), start = document.getElementById('start');
   const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
+  // per frame: where the puppet strings and the scissors are (made by tools/front_mask.py), drawn over the tape
+  const fat = ['front_atlas_1.png', 'front_atlas_2.png'].map(u => { const i = new Image(); i.src = u; return i; });
   const PAPER = '#efe9de', INK = '#111113', RED = '#e8432e';
   const PAL = [[17, 17, 19], [226, 62, 44], [226, 216, 200], [246, 244, 238]];   // the mural's flat colours
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 512; return c; };
@@ -170,12 +172,12 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
   // white lines snapped to red specks. Here: smooth key edge, soft blend between the flat colours, red only where
   // the picture is clearly red.
   const glc = document.createElement('canvas'), gl = glc.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true });
-  let prog = null, texs = null, uF = null;
+  let prog = null, texs = null, uF = null, uT = null;
   function glInit() {
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     prog = gl.createProgram();
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }'));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 v; uniform sampler2D A; uniform vec2 cell;
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 v; uniform sampler2D A; uniform vec2 cell; uniform float thin; uniform sampler2D M;
       const vec3 K = vec3(53.) / 255.;
       const vec3 P0 = vec3(17., 17., 19.) / 255., P1 = vec3(226., 62., 44.) / 255., P2 = vec3(226., 216., 200.) / 255., P3 = vec3(246., 244., 238.) / 255.;
       float w(vec3 c, vec3 p){ vec3 d = c - p; return exp(-dot(d, d) / 0.006); }
@@ -186,14 +188,16 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
         float red = smoothstep(.12, .28, c.r - max(c.g, c.b));          // only clearly red pixels may turn red
         float w0 = w(c, P0) + 1e-4, w1 = w(c, P1) * red, w2 = w(c, P2), w3 = w(c, P3);
         vec3 col = (P0 * w0 + P1 * w1 + P2 * w2 + P3 * w3) / (w0 + w1 + w2 + w3);
+        if (thin > .5) a *= texture2D(M, uv).r;   // only the puppet strings and the scissors (front_atlas_*.png)
         gl_FragColor = vec4(col * a, a);
       }`));
     gl.linkProgram(prog); gl.useProgram(prog);
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    uF = gl.getUniformLocation(prog, 'cell');
-    texs = atl.map(img => {
+    uF = gl.getUniformLocation(prog, 'cell'); uT = gl.getUniformLocation(prog, 'thin');
+    gl.uniform1i(gl.getUniformLocation(prog, 'A'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'M'), 1);
+    texs = [...atl, ...fat].map(img => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
@@ -202,13 +206,14 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     });
   }
   // renders frame f at N x N px into glc; false until the atlases have loaded
-  function keyFrame(f, N) {
-    if (!gl || !atl.every(i => i.complete && i.naturalWidth)) return false;
+  function keyFrame(f, N, thin = 0) {
+    if (!gl || ![...atl, ...fat].every(i => i.complete && i.naturalWidth)) return false;
     if (!prog) glInit();
     if (glc.width !== N) { glc.width = glc.height = N; tint.width = tint.height = halo.width = halo.height = N; }
     gl.viewport(0, 0, N, N); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 1 : 0]); f %= 64;
-    gl.uniform2f(uF, f % 8, Math.floor(f / 8));
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 3 : 2]);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 1 : 0]); f %= 64;
+    gl.uniform2f(uF, f % 8, Math.floor(f / 8)); gl.uniform1f(uT, thin);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
   }
@@ -281,10 +286,12 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
       g.font = `400 ${th * (SV === 2 ? .6 : .78)}px Anton`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = PAPER;
       g.fillText(SV === 2 ? 'B E F O R E  ·  2 0 0 9' : 'B E F O R E', 0, th * .04); g.restore();
     }
-    if (SV === 1 && figY !== null) {
-      // his note 4 Dec: the puppet strings and the red hand on the right pass in front of the tape
-      const tc = y2 - s2 * .38, th2 = s2 * .5;
-      g.save(); g.beginPath(); g.ellipse(W * .8, tc + th2 * .45, W * .2, th2 * 1.0, 0, 0, 6.283); g.clip();
+    if (SV === 1 && figY !== null && keyFrame(Math.floor(now / 20) % 121, Math.min(1600, Math.round(fig * dpr)), 1)) {
+      // his note 4 Dec: the puppet strings and the scissors pass in front of the tape, the hands stay behind it
+      // and everything below stays behind KURAL: only the thin parts, only inside the tape, right half
+      const th = s2 * .5, tw = W * 1.15;
+      g.save(); g.translate(W / 2, y2 - s2 * .38); g.rotate(-.05);
+      g.beginPath(); g.rect(W * .07, -th / 2 - 1, tw, th + 2); g.rotate(.05); g.translate(-W / 2, -(y2 - s2 * .38)); g.clip();
       g.globalAlpha = ease((now - 350) / 600); g.drawImage(glc, (W - fig) / 2, figY, fig, fig); g.restore();
     }
     if (!SV) word('KURAL', y3, s3, true, (now - 240) / 700);
