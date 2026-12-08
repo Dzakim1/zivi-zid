@@ -438,9 +438,13 @@ document.getElementById('go').onclick = async () => {
     f.value += ((on ? 1 : 0) - f.value) * 0.15;
     const unsure = on && lock.check && lock.unseen ? Math.min(0.7, 0.35 + lock.unseen * 0.08) : 0;   // capped 8 Dec
     const SLIP = +(Q.get('slip') ?? 3), slide = on && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;   // as the main page
-    const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, slide, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
+    const SWIM = +(Q.get('swim') ?? 4);   // swim -> light glitch, as the main page
+    window.__swim = on && flowOn ? (window.__swim || 0) + ((lock.gap || 0) - (window.__swim || 0)) * 0.25 : 0;
+    window.__swimOn = window.__swimOn ? window.__swim > SWIM * 0.8 : window.__swim > SWIM;
+    const swim = window.__swimOn ? 0.22 + 0.18 * Math.min(1, (window.__swim - SWIM) / 3) : 0;
+    const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, slide, swim, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
     const gl = mat.uniforms.glitch;
-    if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3; } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);
+    if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : (want === swim && swim > 0 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3); } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     renderer.render(scene, camera);
     if (recording) compose();
