@@ -248,18 +248,32 @@ export class FlowLock {
       this.n = n; this.stats.pts = n; this.hasPrev = true; this.stats.frames++; mark('detect');
       return;
     }
+    // Points only on the wall itself: the mural's square grown by 12%. Until 8 Dec this was a box ~1.8x the mural,
+    // which is fine while the mural fills the screen, but when only its corner is in view (his night recording,
+    // 3-6 s) most of that box is the real yellow building next to the wall and people walking past: a different
+    // surface, and the mural slid ~25 px following it.
     const roiQ = this.est || raw;
+    let poly = null;
     const roi = roiQ ? (() => {
       const g = roiQ.map(([x, y]) => apply(Ni, x, y));
-      const xs = g.map(p => p[0]), ys = g.map(p => p[1]);
-      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      const rx = (Math.max(...xs) - Math.min(...xs)) * 0.9, ry = (Math.max(...ys) - Math.min(...ys)) * 0.9;
-      return [cx - rx, cy - ry, cx + rx, cy + ry];
+      const mx = g.reduce((s, p) => s + p[0], 0) / 4, my = g.reduce((s, p) => s + p[1], 0) / 4;
+      poly = g.map(([x, y]) => [mx + (x - mx) * 1.12, my + (y - my) * 1.12]);
+      const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     })() : [0, 0, gw, gh];
+    const inside = (x, y) => {               // point in the (convex) grown square, either winding
+      if (!poly) return true;
+      let pos = 0, neg = 0;
+      for (let k = 0; k < 4; k++) {
+        const [ax, ay] = poly[k], [bx, by] = poly[(k + 1) % 4], c = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        if (c > 0) pos++; else if (c < 0) neg++;
+      }
+      return !(pos && neg);
+    };
     J.yape06.laplacian_threshold = 12; J.yape06.min_eigen_value_threshold = 12;
     const cnt = J.yape06.detect(this.cur.data[0], this.corners, 8);
     const pick = [];
-    for (let i = 0; i < cnt; i++) { const c = this.corners[i]; if (c.x >= roi[0] && c.x <= roi[2] && c.y >= roi[1] && c.y <= roi[3]) pick.push(c); }
+    for (let i = 0; i < cnt; i++) { const c = this.corners[i]; if (c.x >= roi[0] && c.x <= roi[2] && c.y >= roi[1] && c.y <= roi[3] && inside(c.x, c.y)) pick.push(c); }
     pick.sort((a, b) => b.score - a.score);
     // spread them out: at most a few per cell of a 6x6 grid, so one bright window can't take all the points
     const cell = new Map(); let n = 0;

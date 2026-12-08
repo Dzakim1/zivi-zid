@@ -155,10 +155,12 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
   const atl = ['mural_atlas_1.jpg', 'mural_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
   // per frame: where the puppet strings and the scissors are (made by tools/front_mask.py), drawn over the tape
   const fat = ['front_atlas_1.png', 'front_atlas_2.png'].map(u => { const i = new Image(); i.src = u; return i; });
+  // per frame: distance map of the paper outline around the figure (tools/halo_sdf.py)
+  const hat = ['halo_atlas_1.jpg', 'halo_atlas_2.jpg'].map(u => { const i = new Image(); i.src = u; return i; });
   const PAPER = '#efe9de', INK = '#111113', RED = '#e8432e';
   const PAL = [[17, 17, 19], [226, 62, 44], [226, 216, 200], [246, 244, 238]];   // the mural's flat colours
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 512; return c; };
-  const tint = mk(), tg = tint.getContext('2d'), halo = mk(), hg = halo.getContext('2d');
+  const halo = mk(), hg = halo.getContext('2d');
   const grain = document.createElement('canvas'); grain.width = grain.height = 256; {
     const gg = grain.getContext('2d'), id = gg.createImageData(256, 256);
     for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 20; }
@@ -172,18 +174,28 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
   // white lines snapped to red specks. Here: smooth key edge, soft blend between the flat colours, red only where
   // the picture is clearly red.
   const glc = document.createElement('canvas'), gl = glc.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true });
-  let prog = null, texs = null, uF = null, uT = null;
+  let prog = null, texs = null, uF = null, uT = null, uH = null;
   function glInit() {
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     prog = gl.createProgram();
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }'));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 v; uniform sampler2D A; uniform vec2 cell; uniform float thin; uniform sampler2D M;
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision mediump float; varying vec2 v; uniform sampler2D A; uniform vec2 cell; uniform float thin; uniform sampler2D M; uniform float halo; uniform sampler2D Hm;
       const vec3 K = vec3(53.) / 255.;
       const vec3 P0 = vec3(17., 17., 19.) / 255., P1 = vec3(226., 62., 44.) / 255., P2 = vec3(226., 216., 200.) / 255., P3 = vec3(246., 244., 238.) / 255.;
       float w(vec3 c, vec3 p){ vec3 d = c - p; return exp(-dot(d, d) / 0.006); }
       void main(){
+        if (halo > 0.) {
+          // paper cut-out edge from a ready distance map per frame (tools/halo_sdf.py): the rim is where the map is
+          // 0.5, cut with a band of ~1 screen px (halo = that band), so it is a smooth curve at any size.
+          // (Computed live until 8 Dec: shifted copies gave teeth on thin tips, then a wavy rim - his notes.)
+          float ha = smoothstep(.5 - halo, .5 + halo, texture2D(Hm, (cell + clamp(vec2(v.x, 1. - v.y), .002, .998)) / 8.).r);
+          gl_FragColor = vec4(P3 * ha, ha); return;
+        }
         vec2 uv = (cell + clamp(vec2(v.x, 1. - v.y), .002, .998)) / 8.;
-        vec3 c = texture2D(A, uv).rgb;
+        // 4 taps a little apart, averaged: the cut-out edge follows a smooth curve instead of the 512 px frame's
+        // pixel steps (the poster shows it ~3x enlarged)
+        const float e = .35 / 4096.;
+        vec3 c = .25 * (texture2D(A, uv + vec2(e, e)).rgb + texture2D(A, uv + vec2(-e, e)).rgb + texture2D(A, uv + vec2(e, -e)).rgb + texture2D(A, uv - vec2(e, e)).rgb);
         float a = smoothstep(.06, .12, distance(c, K));
         float red = smoothstep(.12, .28, c.r - max(c.g, c.b));          // only clearly red pixels may turn red
         float w0 = w(c, P0) + 1e-4, w1 = w(c, P1) * red, w2 = w(c, P2), w3 = w(c, P3);
@@ -195,9 +207,9 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    uF = gl.getUniformLocation(prog, 'cell'); uT = gl.getUniformLocation(prog, 'thin');
-    gl.uniform1i(gl.getUniformLocation(prog, 'A'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'M'), 1);
-    texs = [...atl, ...fat].map(img => {
+    uF = gl.getUniformLocation(prog, 'cell'); uT = gl.getUniformLocation(prog, 'thin'); uH = gl.getUniformLocation(prog, 'halo');
+    gl.uniform1i(gl.getUniformLocation(prog, 'A'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'M'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'Hm'), 2);
+    texs = [...atl, ...fat, ...hat].map(img => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
@@ -206,24 +218,24 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     });
   }
   // renders frame f at N x N px into glc; false until the atlases have loaded
-  function keyFrame(f, N, thin = 0) {
-    if (!gl || ![...atl, ...fat].every(i => i.complete && i.naturalWidth)) return false;
+  // edge > 0: render the paper outline instead; edge = half width of its anti-aliased rim in distance-map units
+  function keyFrame(f, N, thin = 0, edge = 0) {
+    if (!gl || ![...atl, ...fat, ...hat].every(i => i.complete && i.naturalWidth)) return false;
     if (!prog) glInit();
-    if (glc.width !== N) { glc.width = glc.height = N; tint.width = tint.height = halo.width = halo.height = N; }
+    if (glc.width !== N) { glc.width = glc.height = N; halo.width = halo.height = N; }
     gl.viewport(0, 0, N, N); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 5 : 4]);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 3 : 2]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texs[f >= 64 ? 1 : 0]); f %= 64;
-    gl.uniform2f(uF, f % 8, Math.floor(f / 8)); gl.uniform1f(uT, thin);
+    gl.uniform2f(uF, f % 8, Math.floor(f / 8)); gl.uniform1f(uT, thin); gl.uniform1f(uH, edge);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
   }
-  function makeHalo(r) {
-    const N = glc.width; r *= N / 512;
-    tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, N, N); tg.drawImage(glc, 0, 0);
-    tg.globalCompositeOperation = 'source-in'; tg.fillStyle = PAPER; tg.fillRect(0, 0, N, N);
-    hg.clearRect(0, 0, N, N);
-    for (let a = 0; a < 16; a++) hg.drawImage(tint, Math.cos(a / 16 * 6.283) * r, Math.sin(a / 16 * 6.283) * r);
-    hg.drawImage(tint, 0, 0);
+  // outline width is baked into halo_atlas_* (9 frame px)
+  function makeHalo(f, N) {
+    if (!keyFrame(f, N, 0, .8 * 512 / (N * 12))) return false;    // map slope: 1/12 per frame px (SPREAD 6)
+    hg.clearRect(0, 0, N, N); hg.drawImage(glc, 0, 0);
+    return true;
   }
   const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
   // sy: stretch the word taller; pin = the y that stays put (top of MURAL grows down, base of KURAL grows up)
@@ -255,9 +267,9 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     const fig = Math.min(W * (SV ? 1.5 : 1.25), (figBot - figTop) / .93);
     let figY = null;
     const drawFig = () => {
-      if (!keyFrame(Math.floor(now / 20) % 121, Math.min(1600, Math.round(fig * dpr)))) return;
+      const fr = Math.floor(now / 20) % 121, N = Math.min(1600, Math.round(fig * dpr));
+      if (!makeHalo(fr, N) || !keyFrame(fr, N)) return;
       const fy = figY = (figTop + figBot) / 2 - fig * .5 + (1 - ease((now - 350) / 900)) * 40;
-      makeHalo(SV === 2 ? 5 : 9);
       g.globalAlpha = ease((now - 350) / 600);
       g.drawImage(halo, (W - fig) / 2, fy, fig, fig); g.drawImage(glc, (W - fig) / 2, fy, fig, fig);
       g.globalAlpha = 1;
@@ -450,16 +462,18 @@ const mat = new THREE.ShaderMaterial({
         // 10 "mix" (his pick 4 Dec): each glitch burst picks one of three calm looks at random (gvar):
         // 0 = sadasnji calmed: only thin colour edges on the outlines (the knees look), no big colour blocks
         // 1 = C: mosaic + dropout, colour almost grey;  2 = B: mosaic + dropout, a little more colour
-        float band = floor(p.y * 28.0), hit = step(1.0 - g * 0.6, h(vec2(band, t)));
-        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.13 * g;
-        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.04 * g;
+        // 8 Dec (his note: big blocks look bad -> finer or shorter): half-size slices, blocks and mosaic
+        vec2 fb = floor(vUv * vec2(18.0, 28.0));
+        float band = floor(p.y * 48.0), hit = step(1.0 - g * 0.6, h(vec2(band, t)));
+        p.x += hit * (h(vec2(band, t + 7.0)) - 0.5) * 0.08 * g;
+        p.y += step(0.92, h(vec2(t, 3.0))) * (h(vec2(t, 5.0)) - 0.5) * 0.02 * g;
         float mos = gvar > 0.5 ? 1.0 : 0.0;
-        if (mos * step(1.0 - g * 0.3, h(blk * 1.3 + t + 2.0)) > 0.5) p = (floor(p * 40.0) + 0.5) / 40.0;
+        if (mos * step(1.0 - g * 0.3, h(fb * 1.3 + t + 2.0)) > 0.5) p = (floor(p * 90.0) + 0.5) / 90.0;
         float s = gvar < 0.5 ? 0.008 * g : 0.005 * g + hit * 0.009 * g;
         vec4 m = px(p), r = px(p + vec2(s, 0.0)), b = px(p - vec2(s, 0.0));
         float mixc = gvar < 0.5 ? 0.85 : (gvar < 1.5 ? 0.3 : 0.55);
         c = vec4(mix(m.rgb, vec3(r.r, m.g, b.b), mixc), max(m.a, max(r.a, b.a) * 0.5));
-        c.a *= 1.0 - step(1.0 - g * (gvar < 0.5 ? 0.2 : 0.3), h(blk + t));
+        c.a *= 1.0 - step(1.0 - g * (gvar < 0.5 ? 0.15 : 0.22), h(fb + t));
         c.rgb *= 1.0 - g * 0.12 * step(0.5, fract(vUv.y * 140.0 + gtime * 3.0));
 #elif GSTYLE >= 7
         // 7..9 "calm colour" (his pick 4 Dec: 0's break-up with far less colour, plus 3's mosaic and 5's dropout)
@@ -579,7 +593,7 @@ document.getElementById('go').onclick = async () => {
     f.value += ((shown ? 1 : 0) - f.value) * 0.15;
     // glitch: photo check missing the wall (unseen frames) -> rising break-up; appearing -> glitches in;
     // disappearing -> glitches out
-    const unsure = shown && lock.check ? Math.min(1, lock.unseen ? 0.35 + lock.unseen * 0.12 : 0) : 0;
+    const unsure = shown && lock.check ? Math.min(0.7, lock.unseen ? 0.35 + lock.unseen * 0.08 : 0) : 0;   // capped 8 Dec: full strength looked too heavy
     const edge = shown ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0);
     // the photo check had to move the mural (a slide the eye would catch) -> a short glitch hides the jump.
     // Day footage 4 Dec: >3 grey px happens ~3-4 times in 20 s, the usual noise is 0.5 px. ?slip=3 threshold, ?slip=99 off
@@ -588,7 +602,7 @@ document.getElementById('go').onclick = async () => {
     if (gl.value < 0.02 && want >= 0.02) {                    // a new glitch burst: pick its look (style 10)
       const gv = mat.uniforms.gvar; gv.value = forceVar ?? (gv.value + 1 + Math.floor(Math.random() * 2)) % 3;
     }
-    gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.2);
+    gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);   // dies away in ~1/4 s (was 0.2)
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     window.__glitch = gl.value;
     renderer.render(scene, camera);
