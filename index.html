@@ -298,7 +298,9 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
       g.font = `400 ${th * (SV === 2 ? .6 : .78)}px Anton`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = PAPER;
       g.fillText(SV === 2 ? 'B E F O R E  ·  2 0 0 9' : 'B E F O R E', 0, th * .04); g.restore();
     }
-    if (SV === 1 && figY !== null && keyFrame(Math.floor(now / 20) % 121, Math.min(1600, Math.round(fig * dpr)), 1)) {
+    const frF = Math.floor(now / 20) % 121, NF = Math.min(1600, Math.round(fig * dpr));
+    if (SV === 1 && figY !== null && keyFrame(frF, NF, 1)) {
+      // his note 8 Dec: the red figure with the scissors (hand + head) in front of the tape too, no paper rim (its black line is enough)
       // his note 4 Dec: the puppet strings and the scissors pass in front of the tape, the hands stay behind it
       // strings run in front the whole way (no break at the tape edge), down to where KURAL starts: the figures
       // below stay behind KURAL. Above the tape this redraws the same pixels, so it changes nothing there.
