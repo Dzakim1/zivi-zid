@@ -332,7 +332,7 @@ const Q = new URLSearchParams(location.search);
 const debug = Q.has('debug');
 const forceGlitch = Q.has('glitch') ? +Q.get('glitch') : null;
 const GSTYLE = Math.max(0, Math.min(10, Math.round(+(Q.get('gstyle') ?? 10)) || 0));
-const SWIM = +(Q.get('swim') ?? 4); let swimAvg = 0, swimOn = false;   // see the glitch driver
+const SWIM_Q = Q.has('swim') ? +Q.get('swim') : null; let swimAvg = 0, swimOn = false, swimNoise = 1.5;   // see the glitch driver
 const SLIP = +(Q.get('slip') ?? 3);   // grey px of photo-check correction that counts as a slide (glitch)
 const forceVar = Q.has('gvar') ? +Q.get('gvar') : null;   // style 10: force one of its 3 looks   // glitch look, see the shader    // test: fixed glitch strength
 
@@ -604,7 +604,11 @@ document.getElementById('go').onclick = async () => {
     // swim (8 Dec, his night screen rec): the mural lags behind on fast pans and drifts back in small steps,
     // each under SLIP, so no glitch fired. The photo check's found offset, averaged, stays up while it swims:
     // above SWIM grey px -> a light glitch (look 0, thin colour edges) so the eye reads a glitch, not a slide.
-    // Replays: day ~0, night ~2.5 short bursts per 10 s (night offsets are noisier). ?swim=4 threshold, ?swim=99 off
+    // ?swim=N fixed threshold, ?swim=99 off
+    // threshold follows the usual offset noise (day ~1.5 grey px -> 3, night ~2-2.5 -> 4-5): day 9 Dec slides of
+    // ~1-2% went by without a glitch at a fixed 4, and a fixed 3 glitched ~45% of a night replay
+    if (shown && lock.gap > 0) swimNoise += (Math.min(lock.gap, 6) - swimNoise) * 0.02;
+    const SWIM = SWIM_Q ?? Math.max(3, 2 * swimNoise);
     swimAvg = shown ? swimAvg + ((lock.gap || 0) - swimAvg) * 0.25 : 0;
     swimOn = swimOn ? swimAvg > SWIM * 0.8 : swimAvg > SWIM;
     const swim = swimOn ? 0.22 + 0.18 * Math.min(1, (swimAvg - SWIM) / 3) : 0;
@@ -616,6 +620,7 @@ document.getElementById('go').onclick = async () => {
     gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);   // dies away in ~1/4 s (was 0.2)
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     window.__glitch = gl.value;
+    showCamFrame();   // camera picture and mural change on the same refresh
     renderer.render(scene, camera);
     if (recording) compose();   // must run right after render, while the WebGL frame is still there
     if (window.__probe) window.__probe();   // test hook
@@ -645,27 +650,34 @@ function askForSharperCamera() {
 // behind the wall whenever the phone moves. Here every frame MindAR analyses is first copied into a canvas;
 // that canvas (not the live video) is what you see, and it is swapped in together with the pose computed
 // from it. Camera image and mural then always belong to the same moment, so the mural stays glued.
-let camFrame = null;
+let camFrame = null, showCamFrame = () => {};
 function syncCameraToTracking() {
   const ctrl = mindar.controller, vid = mindar.video;
   const w = vid.videoWidth, h = vid.videoHeight;
-  const pending = document.createElement('canvas'); pending.width = w; pending.height = h;
   camFrame = document.createElement('canvas'); camFrame.width = w; camFrame.height = h;
   camFrame.style.position = 'absolute'; camFrame.style.zIndex = '-1';
   vid.after(camFrame);
-  const pctx = pending.getContext('2d'), fctx = camFrame.getContext('2d');
+  // the analysed frame is shown on the next screen refresh, together with the mural drawn for it. Drawing it
+  // straight away (when tracking finishes, between refreshes) sometimes put the new camera picture on screen one
+  // refresh before the mural moved: a one-frame hop (his day screen recs 9 Dec, up to ~5% of the mural width).
+  // 3 frame buffers taken in turn (no extra copy: an extra one slowed tracking in the replays)
+  const bufs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
+  const bctx = bufs.map(c => c.getContext('2d')); let bi = 0;
+  const fctx = camFrame.getContext('2d');
   fctx.drawImage(vid, 0, 0, w, h);
+  let toShow = null;
+  showCamFrame = () => { if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
   vid.style.opacity = '0';                               // keep it playing, just not visible
   const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
-  ctrl.inputLoader.loadInput = () => { pctx.drawImage(vid, 0, 0, w, h); return load(pending); };
+  ctrl.inputLoader.loadInput = () => { bctx[bi].drawImage(vid, 0, 0, w, h); return load(bufs[bi]); };
   const upd = ctrl.onUpdate; let queued = [];
   ctrl.onUpdate = e => {
     if (e.type === 'updateMatrix') { queued.push(e); return; }     // hold the pose until its frame is shown
     if (e.type === 'processDone') {
-      fctx.drawImage(pending, 0, 0);
+      const done = bufs[bi]; bi = (bi + 1) % 3; toShow = done;
       for (const q of queued) upd(q);
       queued = [];
-      feedFlowLock(pending);
+      feedFlowLock(done);
     }
     upd(e);
   };

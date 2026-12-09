@@ -438,7 +438,8 @@ document.getElementById('go').onclick = async () => {
     f.value += ((on ? 1 : 0) - f.value) * 0.15;
     const unsure = on && lock.check && lock.unseen ? Math.min(0.7, 0.35 + lock.unseen * 0.08) : 0;   // capped 8 Dec
     const SLIP = +(Q.get('slip') ?? 3), slide = on && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;   // as the main page
-    const SWIM = +(Q.get('swim') ?? 4);   // swim -> light glitch, as the main page
+    if (on && flowOn && lock.gap > 0) window.__swimNoise = (window.__swimNoise ?? 1.5) + (Math.min(lock.gap, 6) - (window.__swimNoise ?? 1.5)) * 0.02;
+    const SWIM = Q.has('swim') ? +Q.get('swim') : Math.max(3, 2 * (window.__swimNoise ?? 1.5));   // swim -> light glitch, as the main page
     window.__swim = on && flowOn ? (window.__swim || 0) + ((lock.gap || 0) - (window.__swim || 0)) * 0.25 : 0;
     window.__swimOn = window.__swimOn ? window.__swim > SWIM * 0.8 : window.__swim > SWIM;
     const swim = window.__swimOn ? 0.22 + 0.18 * Math.min(1, (window.__swim - SWIM) / 3) : 0;
@@ -446,6 +447,7 @@ document.getElementById('go').onclick = async () => {
     const gl = mat.uniforms.glitch;
     if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : (want === swim && swim > 0 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3); } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
+    showCamFrame();
     renderer.render(scene, camera);
     if (recording) compose();
   });
@@ -472,27 +474,34 @@ function askForSharperCamera() {
 }
 
 // ---------------- glue: show the exact camera frame the wall position was computed from ----------------
-let camFrame = null;
+let camFrame = null, showCamFrame = () => {};
 function syncCameraToTracking() {
   const ctrl = mindar.controller, vid = mindar.video;
   const w = vid.videoWidth, h = vid.videoHeight;
-  const pending = document.createElement('canvas'); pending.width = w; pending.height = h;
   camFrame = document.createElement('canvas'); camFrame.width = w; camFrame.height = h;
   camFrame.style.position = 'absolute'; camFrame.style.zIndex = '-1';
   vid.after(camFrame);
-  const pctx = pending.getContext('2d'), fctx = camFrame.getContext('2d');
+  // the analysed frame is shown on the next screen refresh, together with the mural drawn for it. Drawing it
+  // straight away (when tracking finishes, between refreshes) sometimes put the new camera picture on screen one
+  // refresh before the mural moved: a one-frame hop (his day screen recs 9 Dec, up to ~5% of the mural width).
+  // 3 frame buffers taken in turn (no extra copy: an extra one slowed tracking in the replays)
+  const bufs = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
+  const bctx = bufs.map(c => c.getContext('2d')); let bi = 0;
+  const fctx = camFrame.getContext('2d');
   fctx.drawImage(vid, 0, 0, w, h);
-  vid.style.opacity = '0';
+  let toShow = null;
+  showCamFrame = () => { if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
+  vid.style.opacity = '0';                               // keep it playing, just not visible
   const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
-  ctrl.inputLoader.loadInput = () => { pctx.drawImage(vid, 0, 0, w, h); return load(pending); };
+  ctrl.inputLoader.loadInput = () => { bctx[bi].drawImage(vid, 0, 0, w, h); return load(bufs[bi]); };
   const upd = ctrl.onUpdate; let queued = [];
   ctrl.onUpdate = e => {
-    if (e.type === 'updateMatrix') { queued.push(e); return; }
+    if (e.type === 'updateMatrix') { queued.push(e); return; }     // hold the pose until its frame is shown
     if (e.type === 'processDone') {
-      fctx.drawImage(pending, 0, 0);
+      const done = bufs[bi]; bi = (bi + 1) % 3; toShow = done;
       for (const q of queued) upd(q);
       queued = [];
-      if (flowOn) feedFlowLock(pending);
+      if (flowOn) feedFlowLock(done);
     }
     upd(e);
   };
