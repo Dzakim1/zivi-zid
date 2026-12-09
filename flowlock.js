@@ -59,6 +59,7 @@ export class FlowLock {
     this.unseen = 0;                  // frames since the photo check last found the wall
     this.gap = 0;                     // how far off the photo check found the mural this frame (grey px, before blending): sustained = swim
     this.slip = 0;                    // how far (grey px, on the mural) the photo check moved it this frame: a visible slide
+    this.jump = 0;                    // how far (grey px) the shown mural moved this frame beyond what the wall itself did (any cause)
     this.hold = hold;                 // max frames to keep following the wall on flow alone while MindAR has lost it
     // how much of the gap to MindAR's guess is closed per frame. Right after the wall is found this starts at
     // 1/2, 1/3, 1/4 ... (= a plain average of MindAR's guesses so far), and settles at `pull`.
@@ -238,6 +239,24 @@ export class FlowLock {
     // shown only while the photo check keeps finding the wall (a few frames of grace for blur / passers-by)
     // and never before the check has confirmed it once: a fresh MindAR guess can be far off (2 Dec footage)
     this.quad = this.est && (!this.check || (this.verified && (checked || this.unseen <= this.grace()))) ? this.est : null;
+    // jump (9 Dec, his idea): any sudden move of the shown mural that the wall didn't make - a snap back onto
+    // MindAR, a re-find after a lost moment, flow failing on a fast pan - so a glitch can cover it. Where the wall
+    // went is the flow step (or, without flow, the mural's own last step); measured like the photo check, on the
+    // part of the mural that is on screen.
+    this.jump = 0;
+    const lq = this._lq;
+    if (this.quad && lq) {
+      const pred = Hn ? lq.map(([x, y]) => apply(Hn, x, y)) : this._lq2 ? lq.map((p, i) => [2 * p[0] - this._lq2[i][0], 2 * p[1] - this._lq2[i][1]]) : lq;
+      const sx = gw * cw / (2 * box.width), sy = gh * ch / (2 * box.height);
+      const Hq = solve4(UNIT4, this.quad), Hp = solve4(UNIT4, pred);
+      let d = 0, n = 0;
+      if (Hq && Hp) for (let u = -.5; u <= .5; u += .125) for (let v = -.5; v <= .5; v += .125) {
+        const [qx, qy] = apply(Hq, u, v); if (qx < -1 || qx > 1 || qy < -1 || qy > 1) continue;
+        const [px, py] = apply(Hp, u, v); d += Math.hypot((qx - px) * sx, (qy - py) * sy); n++;
+      }
+      this.jump = n ? d / n : 0;
+    }
+    this._lq2 = this.quad && lq; this._lq = this.quad && this.quad.map(p => p.slice());
     this._push();
 
     // next step: reuse the good points while there are plenty, otherwise search new corners on and around the wall

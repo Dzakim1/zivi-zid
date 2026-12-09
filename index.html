@@ -334,6 +334,7 @@ const forceGlitch = Q.has('glitch') ? +Q.get('glitch') : null;
 const GSTYLE = Math.max(0, Math.min(10, Math.round(+(Q.get('gstyle') ?? 10)) || 0));
 const SWIM_Q = Q.has('swim') ? +Q.get('swim') : null; let swimAvg = 0, swimOn = false, swimNoise = 1.5;   // see the glitch driver
 const SLIP = +(Q.get('slip') ?? 3);   // grey px of photo-check correction that counts as a slide (glitch)
+const JUMP = +(Q.get('jump') ?? 5);   // grey px the shown mural may move in one frame beyond the wall before it glitches (?jump=99 off)
 const forceVar = Q.has('gvar') ? +Q.get('gvar') : null;   // style 10: force one of its 3 looks   // glitch look, see the shader    // test: fixed glitch strength
 
 const hint = document.getElementById('hint');
@@ -601,6 +602,10 @@ document.getElementById('go').onclick = async () => {
     // the photo check had to move the mural (a slide the eye would catch) -> a short glitch hides the jump.
     // Day footage 4 Dec: >3 grey px happens ~3-4 times in 20 s, the usual noise is 0.5 px. ?slip=3 threshold, ?slip=99 off
     const slide = shown && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;
+    // jump (9 Dec, his ask): any other sudden move of the mural the wall didn't make (snap back onto MindAR, re-find
+    // after a lost moment, flow failing on a fast pan) -> the same short glitch. Replays: day 0-3, night ~11 frames of
+    // 400 above 5 grey px, nearly all already caught by `slide`
+    const jump = shown && lock.jump > JUMP ? 0.25 + 0.45 * Math.min(1, (lock.jump - JUMP) / 5) : 0;
     // swim (8 Dec, his night screen rec): the mural lags behind on fast pans and drifts back in small steps,
     // each under SLIP, so no glitch fired. The photo check's found offset, averaged, stays up while it swims:
     // above SWIM grey px -> a light glitch (look 0, thin colour edges) so the eye reads a glitch, not a slide.
@@ -612,7 +617,7 @@ document.getElementById('go').onclick = async () => {
     swimAvg = shown ? swimAvg + ((lock.gap || 0) - swimAvg) * 0.25 : 0;
     swimOn = swimOn ? swimAvg > SWIM * 0.8 : swimAvg > SWIM;
     const swim = swimOn ? 0.22 + 0.18 * Math.min(1, (swimAvg - SWIM) / 3) : 0;
-    const want = forceGlitch ?? Math.max(unsure, edge, slide, swim), gl = mat.uniforms.glitch;
+    const want = forceGlitch ?? Math.max(unsure, edge, slide, jump, swim), gl = mat.uniforms.glitch;
     if (gl.value < 0.02 && want >= 0.02) {                    // a new glitch burst: pick its look (style 10)
       const gv = mat.uniforms.gvar;
       gv.value = forceVar ?? (want === swim && swim > 0 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3);
