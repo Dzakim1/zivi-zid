@@ -282,7 +282,9 @@ const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg
 // photo px (2x target.jpg, y down) -> unit square of the scratch surface (sX0..sX1 x sY0..sY1, target units, y up)
 const sCx = sX0 + sW / 2, sCy = sY0 + sH / 2;
 const surfA = [1 / (2 * TARGET_W * sW), 0, (-0.5 - sCx) / sW, 0, -1 / (2 * TARGET_W * sH), (TH / 2 - sCy) / sH, 0, 0, 1];
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
+// 11 Dec: pull 0.2 -> 0 and smooth 0.2 -> 0.1. With the phone held still, MindAR's noisy guesses tugging at the mural
+// were the main swim (4 wall clips: shake -35..45%, bottom-right corner most); the photo check alone keeps it on the wall
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.1), big: +(Q.get('big') ?? 6), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
 lock.uniform.value = new THREE.Matrix3(); lock.quick = !Q.has('noquick');   // ?noquick = always full photo check
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({

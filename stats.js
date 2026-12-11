@@ -6,7 +6,7 @@
   const q = new URLSearchParams(location.search);
   const page = location.pathname.includes('/greb') ? 'greb' : 'mural';
   // the printed QR code opens the page with ?qr; the internal "Ogrebi zid" button opens greb/?go
-  const from = q.has('qr') ? 'qr' : q.has('go') ? 'sa-pocetne' : 'link';
+  const from = q.has('qr') ? 'qr' : q.has('kuca') ? 'kuca' : q.has('go') ? 'sa-pocetne' : 'link';   // ?kuca = QR on the kuca/ page (try at home)
   const sent = new Set(), queue = [];
   const send = (path, title, event) => {
     const gc = window.goatcounter;

@@ -379,7 +379,9 @@ for (const t of atlas) {
 // photo check (photocheck.js): the wall photos the camera picture is compared with, every frame. ?nocheck = off
 const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg', 'target_night.jpg'].map(async u => {
   const i = new Image(); i.src = u; await i.decode(); return i; }));
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6),
+// 11 Dec: pull 0.2 -> 0 and smooth 0.2 -> 0.1. With the phone held still, MindAR's noisy guesses tugging at the mural
+// were the main swim (4 wall clips: shake -35..45%, bottom-right corner most); the photo check alone keeps it on the wall
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.1), big: +(Q.get('big') ?? 6),
                             check: wallPhotos && new PhotoCheck(wallPhotos, MURAL) });
 lock.uniform.value = new THREE.Matrix3(); lock.quick = !Q.has('noquick');   // ?noquick = always full photo check
 const flowOn = !Q.has('noflow') && !Q.has('live');
@@ -592,7 +594,8 @@ document.getElementById('go').onclick = async () => {
   renderer.setAnimationLoop(() => {
     if (camFrame) Object.assign(camFrame.style, { top: mindar.video.style.top, left: mindar.video.style.left,
                                                   width: mindar.video.style.width, height: mindar.video.style.height });
-    mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
+    // ?freeze: animation stopped on frame 0, to tell its own sway (white figure, shoes) from tracking swim
+    mat.uniforms.frame.value = Q.has('freeze') ? 0 : Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
     f.value += ((shown ? 1 : 0) - f.value) * 0.15;
     // glitch: photo check missing the wall (unseen frames) -> rising break-up; appearing -> glitches in;
