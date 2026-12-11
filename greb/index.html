@@ -282,7 +282,7 @@ const wallPhotos = Q.has('nocheck') ? null : await Promise.all(['target_day2.jpg
 // photo px (2x target.jpg, y down) -> unit square of the scratch surface (sX0..sX1 x sY0..sY1, target units, y up)
 const sCx = sX0 + sW / 2, sCy = sY0 + sH / 2;
 const surfA = [1 / (2 * TARGET_W * sW), 0, (-0.5 - sCx) / sW, 0, -1 / (2 * TARGET_W * sH), (TH / 2 - sCy) / sH, 0, 0, 1];
-const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
+const lock = new FlowLock({ pull: +(Q.get('pull') ?? 0.2), hold: +(Q.get('hold') ?? 40), smooth: +(Q.get('smooth') ?? 0.2), big: +(Q.get('big') ?? 6), check: wallPhotos && new PhotoCheck(wallPhotos, { A: surfA }) });
 lock.uniform.value = new THREE.Matrix3(); lock.quick = !Q.has('noquick');   // ?noquick = always full photo check
 const flowOn = !Q.has('noflow') && !Q.has('live');
 const mat = new THREE.ShaderMaterial({
@@ -364,7 +364,8 @@ if (debug) {
   anchors[0].group.add(ref);
 }
 
-let visible = false;
+let visible = false, lastAi = 0;
+const held = () => flowOn && !!lock.check && !!lock.quad;   // lastAi: the marker MindAR saw last (its anchor still holds that pose)
 // coach: "drag your finger over the wall" — visible while the wall is tracked and nobody has scratched yet
 const coach = document.getElementById('coach');
 let scratchHits = 0;
@@ -382,7 +383,7 @@ function wallUV(clientX, clientY) {
   if (flowOn) ndc.set(...lock.unwarp(ndc.x, ndc.y));       // finger on the drawn wall -> MindAR's wall
   ray.setFromCamera(ndc, camera);
   for (let i = 0; i < anchors.length; i++) {
-    if (!anchors[i].visible) continue;
+    if (!anchors[i].visible && !(i === lastAi && held())) continue;
     anchors[i].group.updateMatrixWorld(true);
     const hit = ray.intersectObject(surfaces[i], false)[0];
     if (hit) return hit.uv;
@@ -412,6 +413,11 @@ window.__toScreen = (x, y) => {
   return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
 };
 window.__scratchTest = () => { mctx.fillStyle = '#fff'; mctx.fillRect(MW * .15, MH * .35, MW * .7, MH * .35); maskTex.needsUpdate = true; };   // test hook: scratch a big strip
+// test hook: the wall surface corners as the shader really draws them (anchor pose x C), NDC; null if not rendered
+window.__drawnSurf = () => { const i = anchors.findIndex(a => a.group.visible); if (i < 0) return null;
+  const m = surfaces[i], P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().multiplyMatrices(anchors[i].group.matrix, m.matrix)), c = lock.C;
+  return [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]].map(([x, y]) => { const v = new THREE.Vector4(x * sW, y * sH, 0, 1).applyMatrix4(P);
+    const X = c[0] * v.x + c[1] * v.y + c[2] * v.w, Y = c[3] * v.x + c[4] * v.y + c[5] * v.w, W = c[6] * v.x + c[7] * v.y + c[8] * v.w; return [X / W, Y / W]; }); };
 window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] > 128; return s / (MW * MH); };
 
 document.getElementById('go').onclick = async () => {
@@ -433,20 +439,25 @@ document.getElementById('go').onclick = async () => {
     mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
     const f = mat.uniforms.fade;
     // with the photo check, the wall shows only while the check confirms it (not on pavement that fooled MindAR)
-    const on = visible && (!flowOn || !lock.check || !!lock.quad);
+    // 11 Dec (his greb recording: wall gone ~10% of the time): MindAR loses the wall often on a phone, and greb
+    // used to hide with it even though the flow lock + photo check still had the wall. Now, like the main page,
+    // it stays as long as our lock has the wall: the last anchor is kept visible and C maps it onto the lock.
+    const on = flowOn && lock.check ? !!lock.quad : visible;
+    anchors.forEach((a, i) => { if (!a.visible) a.group.visible = i === lastAi && held(); });
+    hint.style.opacity = on ? 0 : 1;
     window.__shown = on;
     f.value += ((on ? 1 : 0) - f.value) * 0.15;
     const unsure = on && lock.check && lock.unseen ? Math.min(0.7, 0.35 + lock.unseen * 0.08) : 0;   // capped 8 Dec
     const SLIP = +(Q.get('slip') ?? 3), slide = on && lock.slip > SLIP ? 0.25 + 0.45 * Math.min(1, (lock.slip - SLIP) / 5) : 0;   // as the main page
-    const JUMP = +(Q.get('jump') ?? 5), jump = on && flowOn && lock.jump > JUMP ? 0.25 + 0.45 * Math.min(1, (lock.jump - JUMP) / 5) : 0;   // sudden mural move, as the main page
+    const JUMP = +(Q.get('jump') ?? 5), jump = on && flowOn && lock.jump > JUMP ? 0.25 + 0.45 * Math.min(1, (lock.jump - JUMP) / 5) : on && flowOn && lock.jump > 3 ? 0.22 : 0;   // sudden mural move, as the main page
     if (on && flowOn && lock.gap > 0) window.__swimNoise = (window.__swimNoise ?? 1.5) + (Math.min(lock.gap, 6) - (window.__swimNoise ?? 1.5)) * 0.02;
-    const SWIM = Q.has('swim') ? +Q.get('swim') : Math.max(3, 2 * (window.__swimNoise ?? 1.5));   // swim -> light glitch, as the main page
+    const SWIM = Q.has('swim') ? +Q.get('swim') : Math.max(2.5, 1.6 * (window.__swimNoise ?? 1.5));   // swim -> light glitch, as the main page
     window.__swim = on && flowOn ? (window.__swim || 0) + ((lock.gap || 0) - (window.__swim || 0)) * 0.25 : 0;
     window.__swimOn = window.__swimOn ? window.__swim > SWIM * 0.8 : window.__swim > SWIM;
     const swim = window.__swimOn ? 0.22 + 0.18 * Math.min(1, (window.__swim - SWIM) / 3) : 0;
     const want = Q.has('glitch') ? +Q.get('glitch') : Math.max(unsure, slide, jump, swim, on ? (1 - f.value) * 0.9 : (f.value > 0.02 ? 0.85 : 0));
     const gl = mat.uniforms.glitch;
-    if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : (want === swim && swim > 0 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3); } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);
+    if (gl.value < 0.02 && want >= 0.02) { const gv = mat.uniforms.gvar; gv.value = Q.has('gvar') ? +Q.get('gvar') : ((want === swim && swim > 0) || want < 0.25 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3); } gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;
     showCamFrame();
     renderer.render(scene, camera);
@@ -495,8 +506,10 @@ function syncCameraToTracking() {
   vid.style.opacity = '0';                               // keep it playing, just not visible
   const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
   ctrl.inputLoader.loadInput = () => { bctx[bi].drawImage(vid, 0, 0, w, h); return load(bufs[bi]); };
-  const upd = ctrl.onUpdate; let queued = [];
+  const upd = ctrl.onUpdate, LOSS = +(Q.get('mindarloss') || 0); let queued = [];
   ctrl.onUpdate = e => {
+    // test: ?mindarloss=N -> MindAR "loses" the wall N s of every 2N s (phones lose it far more than replays do)
+    if (e.type === 'updateMatrix' && LOSS && (performance.now() / 1000 / LOSS) % 2 > 1) e = { ...e, worldMatrix: null };
     if (e.type === 'updateMatrix') { queued.push(e); return; }     // hold the pose until its frame is shown
     if (e.type === 'processDone') {
       const done = bufs[bi]; bi = (bi + 1) % 3; toShow = done;
@@ -510,20 +523,22 @@ function syncCameraToTracking() {
 
 // wall surface corners as MindAR places them (NDC), for the active marker
 function rawQuad() {
-  const i = anchors.findIndex(a => a.group.visible); if (i < 0) return null;
+  const i = anchors.findIndex(a => a.visible); if (i < 0) return null;
   const m = surfaces[i]; m.updateMatrix();
   const P = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().multiplyMatrices(anchors[i].group.matrix, m.matrix));
   return [[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]].map(([x, y]) => { const v = new THREE.Vector3(x * sW, y * sH, 0).applyMatrix4(P); return [v.x, v.y]; });
 }
 function feedFlowLock(frameCanvas) {
+  // MindAR blanks a lost anchor's pose (zero matrix): keep its last good pose, the lock's C maps it onto the wall
+  for (const a of anchors) { if (a.visible) (a._good ||= new THREE.Matrix4()).copy(a.group.matrix); else if (a._good) a.group.matrix = a._good.clone(); }   // new object: MindAR's blank pose is one shared matrix
   const raw = rawQuad();
   // both markers put the mural on the same spot, so switching day <-> night marker needs no reset
   const st = mindar.video.style;
-  const ai = anchors.findIndex(a => a.group.visible); if (ai >= 0) lock.which = ai;
+  const ai = anchors.findIndex(a => a.visible); if (ai >= 0) { lock.which = ai; lastAi = ai; }
   lock.frame(frameCanvas, raw, { left: parseFloat(st.left) || 0, top: parseFloat(st.top) || 0,
              width: parseFloat(st.width), height: parseFloat(st.height) }, container.clientWidth, container.clientHeight);
   // test hook (tools/footagetest.js): where the mural square is drawn on screen (NDC)
-  const drawn = raw && (flowOn ? lock.quad : raw), h = drawn && solve4([[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]], drawn);
+  const drawn = flowOn ? lock.quad : raw, h = drawn && solve4([[-.5, .5], [.5, .5], [.5, -.5], [-.5, -.5]], drawn);
   const u = x => (x - (sX0 + sW / 2)) / sW, v = y => (y - (sY0 + sH / 2)) / sH;
   window.__muralQuad = h ? [[mX0, mY0 + mSize], [mX0 + mSize, mY0 + mSize], [mX0 + mSize, mY0], [mX0, mY0]].map(([x, y]) => {
     const X = u(x), Y = v(y), w = h[6] * X + h[7] * Y + h[8];

@@ -605,7 +605,7 @@ document.getElementById('go').onclick = async () => {
     // jump (9 Dec, his ask): any other sudden move of the mural the wall didn't make (snap back onto MindAR, re-find
     // after a lost moment, flow failing on a fast pan) -> the same short glitch. Replays: day 0-3, night ~11 frames of
     // 400 above 5 grey px, nearly all already caught by `slide`
-    const jump = shown && lock.jump > JUMP ? 0.25 + 0.45 * Math.min(1, (lock.jump - JUMP) / 5) : 0;
+    const jump = shown && lock.jump > JUMP ? 0.25 + 0.45 * Math.min(1, (lock.jump - JUMP) / 5) : shown && lock.jump > 3 ? 0.22 : 0;   // 3-5: light glitch (11 Dec)
     // swim (8 Dec, his night screen rec): the mural lags behind on fast pans and drifts back in small steps,
     // each under SLIP, so no glitch fired. The photo check's found offset, averaged, stays up while it swims:
     // above SWIM grey px -> a light glitch (look 0, thin colour edges) so the eye reads a glitch, not a slide.
@@ -613,14 +613,14 @@ document.getElementById('go').onclick = async () => {
     // threshold follows the usual offset noise (day ~1.5 grey px -> 3, night ~2-2.5 -> 4-5): day 9 Dec slides of
     // ~1-2% went by without a glitch at a fixed 4, and a fixed 3 glitched ~45% of a night replay
     if (shown && lock.gap > 0) swimNoise += (Math.min(lock.gap, 6) - swimNoise) * 0.02;
-    const SWIM = SWIM_Q ?? Math.max(3, 2 * swimNoise);
+    const SWIM = SWIM_Q ?? Math.max(2.5, 1.6 * swimNoise);   // 11 Dec: lower (was max(3, 2x)): on site pans still swam without a glitch
     swimAvg = shown ? swimAvg + ((lock.gap || 0) - swimAvg) * 0.25 : 0;
     swimOn = swimOn ? swimAvg > SWIM * 0.8 : swimAvg > SWIM;
     const swim = swimOn ? 0.22 + 0.18 * Math.min(1, (swimAvg - SWIM) / 3) : 0;
     const want = forceGlitch ?? Math.max(unsure, edge, slide, jump, swim), gl = mat.uniforms.glitch;
     if (gl.value < 0.02 && want >= 0.02) {                    // a new glitch burst: pick its look (style 10)
       const gv = mat.uniforms.gvar;
-      gv.value = forceVar ?? (want === swim && swim > 0 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3);
+      gv.value = forceVar ?? ((want === swim && swim > 0) || want < 0.25 ? 0 : (gv.value + 1 + Math.floor(Math.random() * 2)) % 3);
     }
     gl.value += (want - gl.value) * (want > gl.value ? 0.6 : 0.35);   // dies away in ~1/4 s (was 0.2)
     mat.uniforms.gtime.value = (performance.now() - clock0) / 1000;

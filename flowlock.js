@@ -166,7 +166,8 @@ export class FlowLock {
       // follow are still there, so keep the mural on them for as long as the flow holds; give up only after
       // the flow itself has failed for ~half a second in a row (wall really out of view).
       // (flow alone slowly drifts, so not forever: `hold` frames, then the mural fades until MindAR finds the wall)
-      if (this.est && ++this.lost < this.hold) {
+      // (11 Dec) ...unless the photo check keeps finding the wall: then the flow can't drift away, so keep going
+      if (this.est && (++this.lost < this.hold || (this.check && this.verified && !this.unseen))) {
         if (Hn && sane(this.est, this.est.map(([x, y]) => apply(Hn, x, y)))) this.est = this.est.map(([x, y]) => apply(Hn, x, y));
       } else { this.est = null; this.k = 0; this.lost = 0; }
     }
@@ -235,7 +236,10 @@ export class FlowLock {
       this.stats.check = this.check.stats;
     }
     this.lastRaw = raw;
-    this.C = (rawIn && this.est && solve4(rawIn, this.est)) || I3();
+    // C maps MindAR's wall onto ours. While MindAR has lost the wall its anchor keeps the last pose, so map from
+    // that last guess (greb draws on the anchor: with I3 here the scratch layer jumped back to MindAR's stale spot)
+    if (rawIn) this.lastRawIn = rawIn;
+    this.C = (this.lastRawIn && this.est && solve4(this.lastRawIn, this.est)) || I3();
     // shown only while the photo check keeps finding the wall (a few frames of grace for blur / passers-by)
     // and never before the check has confirmed it once: a fresh MindAR guess can be far off (2 Dec footage)
     this.quad = this.est && (!this.check || (this.verified && (checked || this.unseen <= this.grace()))) ? this.est : null;
