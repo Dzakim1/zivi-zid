@@ -557,6 +557,12 @@ let visible = false;
 const refresh = () => { visible = anchors.some(a => a.visible); };
 for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; }
 
+// 14 Dec (his "kamera secka kad se pokrene"): the first frame after the camera started also uploaded the two 4096 px
+// atlases to the GPU and compiled the mural shader: a hitch as the camera picture appeared. Done here instead, while
+// people still look at the start screen.
+const prewarm = () => { try { for (const t of atlas) renderer.initTexture(t); renderer.compile(scene, camera); } catch (e) {} };
+if (window.requestIdleCallback) requestIdleCallback(prewarm, { timeout: 1500 }); else setTimeout(prewarm, 300);
+
 let starting = false;
 document.getElementById('go').onclick = async () => {
   if (starting) return; starting = true;
@@ -581,8 +587,6 @@ document.getElementById('go').onclick = async () => {
   }
   const vidEl = mindar.video;
   if (vidEl.readyState < 2) await new Promise(r => vidEl.addEventListener('loadeddata', r, { once: true }));
-  startEl.style.transition = 'opacity .35s ease'; startEl.style.opacity = '0'; startEl.style.pointerEvents = 'none';
-  setTimeout(() => { startEl.style.display = 'none'; }, 400);
   if (!Q.has('live')) syncCameraToTracking();   // ?live = old behaviour (live video, mural lags behind)
   if (Q.has('marker')) {                          // test: ?marker=1 uses only the night photo, ?marker=0 only the day photo
     const ctrl = mindar.controller, only = +Q.get('marker');
@@ -633,6 +637,10 @@ document.getElementById('go').onclick = async () => {
     if (recording) compose();   // must run right after render, while the WebGL frame is still there
     if (window.__probe) window.__probe();   // test hook
   });
+  // the start screen goes only once a few camera frames have been drawn: the first ones are the heavy ones (14 Dec)
+  for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+  startEl.style.transition = 'opacity .35s ease'; startEl.style.opacity = '0'; startEl.style.pointerEvents = 'none';
+  setTimeout(() => { startEl.style.display = 'none'; }, 400);
   recBtn.style.display = 'block';
   window.__arStarted = true;
 };
@@ -674,7 +682,11 @@ function syncCameraToTracking() {
   const fctx = camFrame.getContext('2d');
   fctx.drawImage(vid, 0, 0, w, h);
   let toShow = null;
-  showCamFrame = () => { if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
+  // 14 Dec (his screen rec: camera "secka" while it looks for the wall, ~20 instead of ~38 fps): the analysed frame
+  // comes only as fast as MindAR's search, which is much slower than its tracking. With no mural on screen there is
+  // nothing to keep in step, so show the live camera then; the analysed frames again once the mural is drawn.
+  showCamFrame = () => { if (!shown && mat.uniforms.fade.value < 0.02) { fctx.drawImage(vid, 0, 0, w, h); toShow = null; }
+                         else if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
   vid.style.opacity = '0';                               // keep it playing, just not visible
   const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
   ctrl.inputLoader.loadInput = () => { bctx[bi].drawImage(vid, 0, 0, w, h); return load(bufs[bi]); };

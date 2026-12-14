@@ -422,6 +422,10 @@ window.__drawnSurf = () => { const i = anchors.findIndex(a => a.group.visible); 
     const X = c[0] * v.x + c[1] * v.y + c[2] * v.w, Y = c[3] * v.x + c[4] * v.y + c[5] * v.w, W = c[6] * v.x + c[7] * v.y + c[8] * v.w; return [X / W, Y / W]; }); };
 window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] > 128; return s / (MW * MH); };
 
+// 14 Dec: atlases to the GPU + shader compile before the camera starts, not in its first frame (start hitch)
+const prewarm = () => { try { for (const t of [atlasA, atlasB]) renderer.initTexture(t); renderer.compile(scene, camera); } catch (e) {} };
+if (window.requestIdleCallback) requestIdleCallback(prewarm, { timeout: 1500 }); else setTimeout(prewarm, 300);
+
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
   askForSharperCamera();
@@ -504,7 +508,11 @@ function syncCameraToTracking() {
   const fctx = camFrame.getContext('2d');
   fctx.drawImage(vid, 0, 0, w, h);
   let toShow = null;
-  showCamFrame = () => { if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
+  // 14 Dec (his screen rec: camera "secka" while it looks for the wall, ~20 instead of ~38 fps): the analysed frame
+  // comes only as fast as MindAR's search, which is much slower than its tracking. With no mural on screen there is
+  // nothing to keep in step, so show the live camera then; the analysed frames again once the mural is drawn.
+  showCamFrame = () => { if (!window.__shown && mat.uniforms.fade.value < 0.02) { fctx.drawImage(vid, 0, 0, w, h); toShow = null; }
+                         else if (toShow) { fctx.drawImage(toShow, 0, 0); toShow = null; } };
   vid.style.opacity = '0';                               // keep it playing, just not visible
   const load = ctrl.inputLoader.loadInput.bind(ctrl.inputLoader);
   ctrl.inputLoader.loadInput = () => { bctx[bi].drawImage(vid, 0, 0, w, h); return load(bufs[bi]); };
