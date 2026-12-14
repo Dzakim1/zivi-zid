@@ -2,6 +2,8 @@
 // Language: ?lang=sr|en (remembered), else the remembered choice, else the phone's language (sr/hr/bs/... -> sr).
 // Serbian text is the key: t('Gledaj mural') -> 'Watch the mural' in English. HTML elements with data-t are
 // translated from their own Serbian content when the page has loaded.
+// Pages load it as lang.js?v=...: change that ?v= when this file changes, or phones keep the old copy for
+// up to 10 min (14 Dec: new pill text showed in Serbian on his EN phone).
 (() => {
   const q = new URLSearchParams(location.search).get('lang');
   try { if (q === 'sr' || q === 'en') localStorage.setItem('zz-lang', q); } catch (e) {}
