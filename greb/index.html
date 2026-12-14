@@ -380,6 +380,7 @@ for (const a of anchors) { a.onTargetFound = refresh; a.onTargetLost = refresh; 
 // ---------------- touch → wall: raycast from the finger to the tracked wall ----------------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function wallUV(clientX, clientY) {
+  if (window.__fotoUV) return window.__fotoUV(clientX, clientY);   // ?foto: scratching the wall photo, no camera
   const r = renderer.domElement.getBoundingClientRect();     // MindAR sizes the canvas bigger than the screen
   ndc.set((clientX - r.left) / r.width * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   if (flowOn) ndc.set(...lock.unwarp(ndc.x, ndc.y));       // finger on the drawn wall -> MindAR's wall
@@ -425,6 +426,49 @@ window.__scratched = () => { const d = mctx.getImageData(0, 0, MW, MH).data; let
 // 14 Dec: atlases to the GPU + shader compile before the camera starts, not in its first frame (start hitch)
 const prewarm = () => { try { for (const t of [atlasA, atlasB]) renderer.initTexture(t); renderer.compile(scene, camera); } catch (e) {} };
 if (window.requestIdleCallback) requestIdleCallback(prewarm, { timeout: 1500 }); else setTimeout(prewarm, 300);
+
+// ---------------- ?foto (14 Dec test): no camera, one phone. The wall photo fills the screen and you scratch it ----------------
+// For people far from the wall (Instagram): same paint, same mural underneath, drawn straight over start_bg.jpg.
+// start_bg.jpg = the night wall photo (target_night.jpg, 2x target.jpg px) with 280 px more sky on top.
+if (Q.has('foto')) {
+  document.getElementById('start').style.display = 'none'; hint.style.display = 'none';
+  const night = await loader.loadAsync('target_night.jpg'); night.colorSpace = THREE.NoColorSpace; mat.uniforms.wall.value = night;
+  const img = document.createElement('img'); img.src = 'start_bg.jpg'; await img.decode();
+  Object.assign(document.body.style, { background: '#2a2f33' });
+  img.style.cssText = 'position:fixed;left:0;width:100vw;bottom:0;z-index:0;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 14%);mask-image:linear-gradient(to bottom,transparent,#000 14%);';
+  document.body.appendChild(img);
+  const r3 = new THREE.WebGLRenderer({ alpha: true, antialias: true }); r3.setPixelRatio(Math.min(devicePixelRatio, 2));
+  r3.domElement.style.cssText = 'position:fixed;inset:0;z-index:1;touch-action:none;'; document.body.appendChild(r3.domElement);
+  const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-0.5, 0.5, 1, -1, -1, 1);
+  const m = new THREE.Mesh(geo, mat); m.position.set(sX0 + sW / 2, sY0 + sH / 2, 0); sc.add(m);
+  const yT = by => (280 - (by - 280) / 2) / 576;            // start_bg px row -> target units (y up)
+  let W = 0, H = 0, top = 0;
+  const fit = () => {
+    W = innerWidth; H = innerHeight; r3.setSize(W, H);
+    const ph = W * 1930 / 1152; top = H - ph;               // photo as wide as the screen, sitting on the bottom
+    cam.left = -0.5; cam.right = 0.5; cam.top = yT(-top * 1152 / W); cam.bottom = yT(1930); cam.updateProjectionMatrix();
+  };
+  fit(); addEventListener('resize', fit);
+  window.__fotoUV = (x, y) => {
+    const xt = x / W - 0.5, yt = yT((y - top) * 1152 / W);
+    const u = (xt - sX0) / sW, v = (yt - sY0) / sH;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { x: u, y: v } : null;
+  };
+  visible = true; updateCoach();
+  document.getElementById('wipe').style.display = 'block';
+  const note = document.createElement('div');
+  note.innerHTML = 'Pravi zid je u Novom Sadu. Ovo je njegova fotografija.';
+  note.style.cssText = 'position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;z-index:6;text-align:center;font:600 13px system-ui;color:#fff;opacity:.8;pointer-events:none;';
+  document.body.appendChild(note);
+  mat.uniforms.fade.value = 1;
+  const clock0 = performance.now();
+  r3.setAnimationLoop(() => {
+    mat.uniforms.frame.value = Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES;
+    r3.render(sc, cam);
+  });
+  window.__arStarted = true;
+  window.stat && stat('foto', 'Ogrebi fotografiju (bez kamere)');
+}
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
