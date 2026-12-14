@@ -27,22 +27,26 @@
     main { flex-direction: column; } aside { width: auto; padding: 22px; } .qr, ol { display: none; } .phone { display: block; font: 500 15px/1.45 system-ui; }
     .wall { flex: none; }
   }
+  .lang { font: 700 11px/1 system-ui; letter-spacing: .14em; align-self: flex-end; margin-bottom: -6px; }
+  .lang a { color: inherit; text-decoration: none; opacity: .4; padding: 6px 2px; } .lang a.on { opacity: 1; } .lang i { font-style: normal; opacity: .3; margin: 0 3px; }
 </style>
+<script src="../lang.js"></script>
 </head>
 <body>
 <main>
   <div class="wall"><img src="../target_day2.jpg" alt="Zid u Novom Sadu"></div>
   <aside>
+    <span class="lang"></span>
     <h1>Mural before <span>Kural</span></h1>
-    <div class="meta">Remed · The Only Truth · 2009 · probaj od kuće</div>
+    <div class="meta" data-t>Remed · The Only Truth · 2009 · probaj od kuće</div>
     <ol>
-      <li>Skeniraj QR telefonom.</li>
-      <li>Pritisni <b>Pokreni kameru</b>.</li>
-      <li>Uperi telefon u sliku zida levo, da cela stane u kadar.</li>
+      <li data-t>Skeniraj QR telefonom.</li>
+      <li data-t>Pritisni <b>Gledaj mural</b>.</li>
+      <li data-t>Uperi telefon u sliku zida levo, da cela stane u kadar.</li>
     </ol>
     <img class="qr" src="qr.png" alt="QR kod">
-    <p class="phone">Otvori ovu stranicu na računaru ili tabletu i uperi telefon u sliku zida.</p>
-    <p class="note">Pravi zid je u Novom Sadu. Ovde je njegova fotografija, pa telefon misli da stoji ispred zida.</p>
+    <p class="phone" data-t>Otvori ovu stranicu na računaru ili tabletu i uperi telefon u sliku zida.</p>
+    <p class="note" data-t>Pravi zid je u Novom Sadu. Ovde je njegova fotografija, pa telefon misli da stoji ispred zida.</p>
   </aside>
 </main>
 </body>

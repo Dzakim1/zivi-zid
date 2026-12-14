@@ -61,6 +61,17 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
   .choice.pri { border: 0; background: var(--ink); color: var(--paper); }
   .choice.alt { border: 1.5px solid var(--ink); color: var(--ink); background: transparent; }
   .choice[disabled] { opacity: .45; }
+  /* 14 Dec: SR | EN switch (lang.js) and the one-phone link under the buttons */
+  .lang a { color: inherit; text-decoration: none; opacity: .4; padding: 6px 2px; }
+  .lang a.on { opacity: 1; }
+  .lang i { font-style: normal; opacity: .3; margin: 0 3px; }
+  /* 14 Dec: his note "people won't see it" -> a full-width red-edged button, not a text line */
+  .p-foto { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 9px; padding: 13px 12px; border-radius: 14px;
+            border: 1.5px solid var(--red); background: rgba(232,67,46,.13); color: var(--ink); text-decoration: none;
+            font: 600 13.5px/1.25 'Inter', system-ui; -webkit-tap-highlight-color: transparent; transition: transform .15s ease; }
+  .p-foto:active { transform: scale(.97); }
+  .p-foto svg { width: 20px; height: 20px; flex: none; color: var(--red); }
+  .p-foto b { color: var(--red); font-weight: 800; }
   .choice[disabled] .t::after { content: "…"; }
   #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
           font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
@@ -91,59 +102,65 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
 } }
 </script>
 <script src="stats.js"></script>
+<script src="lang.js"></script>
 </head>
 <body>
 <div id="ar"></div>
 <div id="start">
   <canvas id="startBg" aria-label="Mural before Kural"></canvas>
-  <div class="p-meta"><span>Remed · The Only Truth</span><span class="r">AR</span><span>Novi Sad</span></div>
+  <div class="p-meta"><span>Remed · The Only Truth</span><span class="r">AR</span><span>Novi Sad</span><span class="lang"></span></div>
   <div class="p-grow"></div>
   <div class="p-foot">
-    <p class="p-cap">Ovaj mural je prekrečen. <b>Uperi kameru u zid</b> i vrati ga na mesto.</p>
+    <p class="p-cap" data-t>Ovaj mural je prekrečen. <b>Uperi kameru u zid</b> i vrati ga na mesto.</p>
     <div class="p-no">2009</div>
   </div>
   <div class="p-btns">
     <button id="go" class="choice pri" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-      <span class="t">Gledaj mural</span>
+      <span class="t" data-t>Gledaj mural</span>
     </button>
     <a id="greb" class="choice alt" href="greb/?go" onclick="window.stat && stat('klik-ogrebi-zid', 'Klik: Ogrebi zid')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 20c3-1 4-4 7-5s5 1 9-4"/><path d="M4 14c2-1 3-3 5-3.5S12 11 15 8"/><path d="M5 8.5c1-.5 2-1.5 3-1.7"/></svg>
-      <span class="t">Ogrebi zid</span>
+      <span class="t" data-t>Ogrebi zid</span>
     </a>
   </div>
+  <!-- 14 Dec: for people far from the wall, scratching the wall photo on one phone (greb/?foto) -->
+  <a id="foto" class="p-foto" href="greb/?foto" onclick="window.stat && stat('klik-foto', 'Klik: Ogrebi fotografiju')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></svg><span data-t>Nisi u Novom Sadu? <b>Ogrebi fotografiju zida →</b></span></a>
 </div>
 <script>
 // start-screen variants (?sv=1..3): text and where 2009 sits; the poster drawing below reads data-sv too
-(() => {
+// (a function: drawn again when the language changes, 14 Dec)
+const renderCap = () => {
   const sv = +(new URLSearchParams(location.search).get('sv') ?? 1); if (!sv) return;   // 1 = his pick 4 Dec, ?sv=0 old poster
   const st = document.getElementById('start'); st.dataset.sv = sv;
   const cap = st.querySelector('.p-cap'), meta = st.querySelector('.p-meta');
-  const T1 = ['Ispod kreča i dalje živi.', 'Ispod kreča i dalje živi.', 'Telefon ga vraća na zid.', 'Zid ga pamti. Sad ga vidiš i ti.'];
+  const T1 = ['Ispod kreča i dalje živi.', 'Ispod kreča i dalje živi.', 'Telefon ga vraća na zid.', 'Zid ga pamti. Sad ga vidiš i ti.'].map(t);
   const tv = +(new URLSearchParams(location.search).get('t') || 0);
-  cap.innerHTML = [, '<span class="big">Prekrečen. Ne zaboravljen.</span>' + T1[tv],
-                     '<span class="big">Ispod kreča i dalje živi.</span>Uperi kameru u zid.',
-                     '<span class="big">Zid pamti.</span>Uperi kameru i vrati mural na zid.'][sv];
+  delete cap.dataset.t;   // the line below replaces it, already translated
+  cap.innerHTML = [, `<span class="big">${t('Prekrečen. Ne zaboravljen.')}</span>` + T1[tv],
+                     `<span class="big">${t('Ispod kreča i dalje živi.')}</span>${t('Uperi kameru u zid.')}`,
+                     `<span class="big">${t('Zid pamti.')}</span>${t('Uperi kameru i vrati mural na zid.')}`][sv];
   if (sv === 1) { meta.querySelector('.r').textContent = '2009';
     const cta = document.createElement('div'); cta.className = 'p-cta';
-    cta.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="8" r="2.2"/></svg><span>Uperi kameru<br>u zid</span><b>↓</b>';
+    cta.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="8" r="2.2"/></svg><span>' + t('Uperi kameru<br>u zid') + '</span><b>↓</b>';
     const row = document.createElement('span'); row.className = 'row';
     const sub = document.createElement('span'); sub.textContent = cap.lastChild.textContent; cap.lastChild.remove();
     row.append(sub, cta); cap.appendChild(row); }
-  if (sv === 2) meta.innerHTML = '<span>Remed · The Only Truth</span><span>Novi Sad</span>';
+  if (sv === 2) meta.innerHTML = '<span>Remed · The Only Truth</span><span>Novi Sad</span><span class="lang"></span>';
   if (sv === 3) meta.querySelector('.r').textContent = '2009';
-})();
+};
+renderCap(); addEventListener('langchange', renderCap);
 </script>
-<div id="hint" style="opacity:0">Uperi kameru u zid…</div>
-<button id="rec" aria-label="Snimi"></button>
+<div id="hint" style="opacity:0" data-t>Uperi kameru u zid…</div>
+<button id="rec" aria-label="Snimi" data-t-aria="Snimi"></button>
 <div id="timer">● 0:00</div>
 <div id="done">
   <video id="clip" playsinline controls loop></video>
   <div class="row">
-    <button class="pri" id="save">Sačuvaj</button>
-    <button id="again">Snimi ponovo</button>
+    <button class="pri" id="save" data-t>Sačuvaj</button>
+    <button id="again" data-t>Snimi ponovo</button>
   </div>
-  <p id="saveHint">Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
+  <p id="saveHint" data-t>Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
 </div>
 
 
@@ -257,7 +274,8 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
     const ws = SV === 3 ? .62 : 1, s1 = fit('MURAL') * ws, s2 = fit('BEFORE') * ws, s3 = fit('KURAL') * ws;
-    const freeTop = 50, freeBot = H - 178;
+    const fotoEl = document.getElementById('foto');   // 14 Dec: the one-phone link row takes its own height off the poster
+    const freeTop = 50, freeBot = H - 178 - (fotoEl ? fotoEl.offsetHeight + 9 : 0);
     const y1 = freeTop + 8 + s1 * .9, y3 = freeBot - 6;
     const y2 = (y1 + (y3 - s3 * .9)) / 2 + s2 * .45;
     // the figure: 0 = between the words; 1 = bigger, overlapping the words a little; 2 = biggest, words printed
@@ -570,7 +588,7 @@ document.getElementById('go').onclick = async () => {
   // the button instead of a camera picture where nothing happens
   if (window.__mind.p) {
     const label = document.querySelector('#go .t'), was = label.textContent;
-    const tick = setInterval(() => { label.textContent = `Učitavam zid… ${window.__mind.pct}%`; }, 100);
+    const tick = setInterval(() => { label.textContent = `${t('Učitavam zid…')} ${window.__mind.pct}%`; }, 100);
     const blob = await window.__mind.p;
     clearInterval(tick); label.textContent = was;
     if (blob) mindar.imageTargetSrc = URL.createObjectURL(blob);
@@ -578,12 +596,12 @@ document.getElementById('go').onclick = async () => {
   // the start screen stays up until the camera is really running, then fades: on iPhone the camera needs ~0.5 s
   // to deliver its first picture and that was a black flash (2 Dec recordings)
   const startEl = document.getElementById('start'), goLabel = document.querySelector('#go .t');
-  goLabel.textContent = 'Pokrećem kameru…';
+  goLabel.textContent = t('Pokrećem kameru…');
   askForSharperCamera();
   window.stat && stat('klik-gledaj-mural', 'Klik: Gledaj mural');
   try { await mindar.start(); } catch (e) {
     window.stat && stat('kamera-greska', 'Kamera nije pokrenuta');
-    goLabel.textContent = 'Kamera nije dozvoljena'; starting = false; throw e;
+    goLabel.textContent = t('Kamera nije dozvoljena'); starting = false; throw e;
   }
   const vidEl = mindar.video;
   if (vidEl.readyState < 2) await new Promise(r => vidEl.addEventListener('loadeddata', r, { once: true }));

@@ -60,8 +60,13 @@
   #coach p { margin: 0; padding: 11px 18px; border-radius: 16px; white-space: nowrap; background: rgba(13,13,15,.72); color: #fff; text-align: center;
              font: 700 16px/1.25 system-ui, sans-serif; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
   #coach p small { display: block; font-weight: 500; font-size: 13px; opacity: .75; margin-top: 2px; }
-  #wipe::after { content: "Okreči"; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 4px;
+  #wipe::after { content: attr(data-label); position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 4px;
                  font: 600 11px system-ui; color: #fff; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+  /* SR | EN switch (lang.js, 14 Dec) */
+  #langBox { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 14px; z-index: 30; color: #fff; font: 700 11px/1 system-ui; letter-spacing: .14em; }
+  #langBox a { color: inherit; text-decoration: none; opacity: .45; padding: 6px 2px; }
+  #langBox a.on { opacity: 1; }
+  #langBox i { font-style: normal; opacity: .35; margin: 0 3px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -71,6 +76,11 @@
 } }
 </script>
 <script src="stats.js"></script>
+<script src="lang.js"></script>
+<script>// ?foto: the camera start screen must never show, not even while the page loads (14 Dec, he saw it flash)
+if (/[?&]foto\b/.test(location.search)) document.documentElement.classList.add('foto');</script>
+<style>html.foto #start, html.foto #hint { display: none !important; }
+  html.foto body { background: #2a2f33 url(start_bg.jpg) 50% 60% / cover no-repeat; }</style>
 </head>
 <body>
 <div id="ar"></div>
@@ -81,11 +91,12 @@
     <p class="credit">Remed · The Only Truth · 2009</p>
   </div>
   <div id="startBottom">
-    <p>Uperi kameru u zid i grebi prstom.</p>
-    <button id="go" disabled style="opacity:.5">Učitavam…</button>
+    <p data-t>Uperi kameru u zid i grebi prstom.</p>
+    <button id="go" disabled style="opacity:.5" data-t>Učitavam…</button>
   </div>
 </div>
-<div id="hint" style="opacity:0">Uperi kameru u zid…</div>
+<span id="langBox" class="lang"></span>
+<div id="hint" style="opacity:0" data-t>Uperi kameru u zid…</div>
 <div id="coach" aria-live="polite">
   <svg viewBox="0 0 190 130">
     <path class="trail" d="M20 40 C 45 20, 70 15, 80 20 S 40 70, 55 72 S 120 45, 150 52"/>
@@ -95,18 +106,19 @@
             fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
     </g>
   </svg>
-  <p>Prevuci prstom po zidu<small>ogrebi boju i otkrij mural ispod</small></p>
+  <p data-t>Prevuci prstom po zidu<small>ogrebi boju i otkrij mural ispod</small></p>
 </div>
-<button id="rec" aria-label="Snimi"></button>
-<button id="wipe" aria-label="Okreči zid ponovo">↺</button>
+<button id="rec" aria-label="Snimi" data-t-aria="Snimi"></button>
+<button id="wipe" aria-label="Okreči zid ponovo" data-t-aria="Okreči zid ponovo">↺</button>
+<script>{ const w = document.getElementById('wipe'), lab = () => { w.dataset.label = t('Okreči'); }; lab(); addEventListener('langchange', lab); }</script>
 <div id="timer">● 0:00</div>
 <div id="done">
   <video id="clip" playsinline controls loop></video>
   <div class="row">
-    <button class="pri" id="save">Sačuvaj</button>
-    <button id="again">Snimi ponovo</button>
+    <button class="pri" id="save" data-t>Sačuvaj</button>
+    <button id="again" data-t>Snimi ponovo</button>
   </div>
-  <p id="saveHint">Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
+  <p id="saveHint" data-t>Na iPhone-u: „Sačuvaj” → „Save Video” da ode u galeriju.</p>
 </div>
 
 
@@ -434,31 +446,37 @@ if (Q.has('foto')) {
   document.getElementById('start').style.display = 'none'; hint.style.display = 'none';
   const night = await loader.loadAsync('target_night.jpg'); night.colorSpace = THREE.NoColorSpace; mat.uniforms.wall.value = night;
   const img = document.createElement('img'); img.src = 'start_bg.jpg'; await img.decode();
-  Object.assign(document.body.style, { background: '#2a2f33' });
-  img.style.cssText = 'position:fixed;left:0;width:100vw;bottom:0;z-index:0;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 14%);mask-image:linear-gradient(to bottom,transparent,#000 14%);';
+  Object.assign(document.body.style, { background: '#2a2f33' });   // the photo now comes from the <img> (soft top edge)
+  img.style.cssText = 'position:fixed;max-width:none;z-index:0;pointer-events:none;';
   document.body.appendChild(img);
   const r3 = new THREE.WebGLRenderer({ alpha: true, antialias: true }); r3.setPixelRatio(Math.min(devicePixelRatio, 2));
   r3.domElement.style.cssText = 'position:fixed;inset:0;z-index:1;touch-action:none;'; document.body.appendChild(r3.domElement);
   const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-0.5, 0.5, 1, -1, -1, 1);
   const m = new THREE.Mesh(geo, mat); m.position.set(sX0 + sW / 2, sY0 + sH / 2, 0); sc.add(m);
   const yT = by => (280 - (by - 280) / 2) / 576;            // start_bg px row -> target units (y up)
-  let W = 0, H = 0, top = 0;
+  // 14 Dec (his note: too much empty sky/ground): the photo covers the whole screen and the mural sits in the middle
+  // (mural square in start_bg px: x 70..1062, y 496..1488, centre 566, 992); only the photo's own edges get cut
+  const xT = bx => (bx / 2 - 288) / 576;                    // start_bg px column -> target units
+  let W = 0, H = 0, ps = 1, ox = 0, oy = 0;   // ps: screen px per photo px
   const fit = () => {
     W = innerWidth; H = innerHeight; r3.setSize(W, H);
-    const ph = W * 1930 / 1152; top = H - ph;               // photo as wide as the screen, sitting on the bottom
-    cam.left = -0.5; cam.right = 0.5; cam.top = yT(-top * 1152 / W); cam.bottom = yT(1930); cam.updateProjectionMatrix();
+    ps = Math.max(W / 1152, H / 1930);
+    ox = Math.min(0, Math.max(W - 1152 * ps, W / 2 - 566 * ps));
+    oy = Math.min(0, Math.max(H - 1930 * ps, H / 2 - 992 * ps));
+    Object.assign(img.style, { width: 1152 * ps + 'px', left: ox + 'px', top: oy + 'px', bottom: 'auto' });
+    cam.left = xT(-ox / ps); cam.right = xT((W - ox) / ps); cam.top = yT(-oy / ps); cam.bottom = yT((H - oy) / ps); cam.updateProjectionMatrix();
   };
   fit(); addEventListener('resize', fit);
   window.__fotoUV = (x, y) => {
-    const xt = x / W - 0.5, yt = yT((y - top) * 1152 / W);
+    const xt = xT((x - ox) / ps), yt = yT((y - oy) / ps);
     const u = (xt - sX0) / sW, v = (yt - sY0) / sH;
     return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { x: u, y: v } : null;
   };
   visible = true; updateCoach();
   document.getElementById('wipe').style.display = 'block';
   const note = document.createElement('div');
-  note.innerHTML = 'Pravi zid je u Novom Sadu. Ovo je njegova fotografija.';
-  note.style.cssText = 'position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;z-index:6;text-align:center;font:600 13px system-ui;color:#fff;opacity:.8;pointer-events:none;';
+  note.dataset.sr = 'Pravi zid je u Novom Sadu. Ovo je njegova fotografija.'; note.setAttribute('data-t', ''); note.innerHTML = t(note.dataset.sr);
+  note.style.cssText = 'position:fixed;top:calc(44px + env(safe-area-inset-top));left:0;right:0;z-index:6;text-align:center;font:600 13px system-ui;color:#fff;opacity:.8;pointer-events:none;';
   document.body.appendChild(note);
   mat.uniforms.fade.value = 1;
   const clock0 = performance.now();
@@ -472,6 +490,7 @@ if (Q.has('foto')) {
 
 document.getElementById('go').onclick = async () => {
   document.getElementById('start').style.display = 'none';
+  document.getElementById('langBox').style.display = 'none';   // not over the camera picture
   askForSharperCamera();
   try { await mindar.start(); }
   catch (e) {   window.stat && stat('kamera-greska', 'Kamera nije pokrenuta');   // e.g. autostart without a tap was refused: show the start screen with its button again
@@ -601,7 +620,7 @@ function feedFlowLock(frameCanvas) {
 }
 window.__lock = lock;
 
-{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.textContent = 'Pokreni kameru';
+{ const go = document.getElementById('go'); go.disabled = false; go.style.opacity = 1; go.dataset.sr = 'Pokreni kameru'; go.textContent = t('Pokreni kameru');
   // opened from the main page's "Ogrebi zid" button (?go): start the camera right away, no second tap
   if (Q.has('go')) go.click(); }
 
