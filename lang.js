@@ -22,7 +22,7 @@
     'Uperi kameru i vrati mural na zid.': 'Point your camera and bring the mural back.',
     'Uperi kameru<br>u zid': 'Point camera<br>at the wall',
     'Uperi kameru u zid…': 'Point your camera at the wall…',
-    'Nisi u Novom Sadu? <b>Ogrebi fotografiju zida →</b>': 'Not in Novi Sad? <b>Scratch a wall photo →</b>',
+    'Nisi u Novom Sadu?<br><b>Ogrebi fotografiju →</b>': 'Not in Novi Sad?<br><b>Scratch a photo →</b>',
     'Snimi': 'Record',
     'Sačuvaj': 'Save',
     'Snimi ponovo': 'Record again',

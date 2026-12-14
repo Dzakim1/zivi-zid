@@ -72,6 +72,11 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
   .p-foto:active { transform: scale(.97); }
   .p-foto svg { width: 20px; height: 20px; flex: none; color: var(--red); }
   .p-foto b { color: var(--red); font-weight: 800; }
+  /* in the caption row (start screen sv=1): a solid red pill where the camera hint was */
+  .p-cap .p-foto { flex: none; margin: 0; padding: 8px 11px 8px 9px; gap: 7px; border: 0; border-radius: 12px; background: var(--red); color: #fff;
+                   font: 600 11.5px/1.2 'Inter', system-ui; text-align: left; box-shadow: 0 3px 10px rgba(232,67,46,.35); }
+  .p-cap .p-foto svg { color: #fff; width: 19px; height: 19px; }
+  .p-cap .p-foto b { color: #fff; font-weight: 800; }
   .choice[disabled] .t::after { content: "…"; }
   #hint { position: fixed; left: 0; right: 0; bottom: 130px; z-index: 5; text-align: center; color: #fff;
           font-size: 15px; text-shadow: 0 1px 4px #000; transition: opacity .4s; pointer-events: none; }
@@ -125,12 +130,13 @@ if (!new URLSearchParams(location.search).get('mind')) window.__mind.p = (async 
     </a>
   </div>
   <!-- 14 Dec: for people far from the wall, scratching the wall photo on one phone (greb/?foto) -->
-  <a id="foto" class="p-foto" href="greb/?foto" onclick="window.stat && stat('klik-foto', 'Klik: Ogrebi fotografiju')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></svg><span data-t>Nisi u Novom Sadu? <b>Ogrebi fotografiju zida →</b></span></a>
+  <a id="foto" class="p-foto" href="greb/?foto" onclick="window.stat && stat('klik-foto', 'Klik: Ogrebi fotografiju')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></svg><span data-t>Nisi u Novom Sadu?<br><b>Ogrebi fotografiju →</b></span></a>
 </div>
 <script>
 // start-screen variants (?sv=1..3): text and where 2009 sits; the poster drawing below reads data-sv too
 // (a function: drawn again when the language changes, 14 Dec)
 const renderCap = () => {
+  const fotoEl = document.getElementById('foto');   // kept: cap.innerHTML below would drop it when it sits in the caption row
   const sv = +(new URLSearchParams(location.search).get('sv') ?? 1); if (!sv) return;   // 1 = his pick 4 Dec, ?sv=0 old poster
   const st = document.getElementById('start'); st.dataset.sv = sv;
   const cap = st.querySelector('.p-cap'), meta = st.querySelector('.p-meta');
@@ -141,11 +147,13 @@ const renderCap = () => {
                      `<span class="big">${t('Ispod kreča i dalje živi.')}</span>${t('Uperi kameru u zid.')}`,
                      `<span class="big">${t('Zid pamti.')}</span>${t('Uperi kameru i vrati mural na zid.')}`][sv];
   if (sv === 1) { meta.querySelector('.r').textContent = '2009';
+    // 14 Dec: the one-phone button takes the place of the "point the camera" hint (the two buttons say that already),
+    // so the poster keeps its full height (a row under the buttons shrank the mural and the red figure cut the A)
     const cta = document.createElement('div'); cta.className = 'p-cta';
     cta.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><circle cx="12" cy="8" r="2.2"/></svg><span>' + t('Uperi kameru<br>u zid') + '</span><b>↓</b>';
     const row = document.createElement('span'); row.className = 'row';
     const sub = document.createElement('span'); sub.textContent = cap.lastChild.textContent; cap.lastChild.remove();
-    row.append(sub, cta); cap.appendChild(row); }
+    row.append(sub, fotoEl || cta); cap.appendChild(row); }
   if (sv === 2) meta.innerHTML = '<span>Remed · The Only Truth</span><span>Novi Sad</span><span class="lang"></span>';
   if (sv === 3) meta.querySelector('.r').textContent = '2009';
 };
@@ -275,7 +283,7 @@ renderCap(); addEventListener('langchange', renderCap);
     g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
     const ws = SV === 3 ? .62 : 1, s1 = fit('MURAL') * ws, s2 = fit('BEFORE') * ws, s3 = fit('KURAL') * ws;
     const fotoEl = document.getElementById('foto');   // 14 Dec: the one-phone link row takes its own height off the poster
-    const freeTop = 50, freeBot = H - 178 - (fotoEl ? fotoEl.offsetHeight + 9 : 0);
+    const freeTop = 50, freeBot = H - 178 - (fotoEl && !fotoEl.closest('.p-cap') ? fotoEl.offsetHeight + 9 : 0);
     const y1 = freeTop + 8 + s1 * .9, y3 = freeBot - 6;
     const y2 = (y1 + (y3 - s3 * .9)) / 2 + s2 * .45;
     // the figure: 0 = between the words; 1 = bigger, overlapping the words a little; 2 = biggest, words printed
